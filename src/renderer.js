@@ -743,10 +743,10 @@ function renderProcessNote(running) {
   if (!running.active) return 'Готов к запуску выбранного конфига';
   const total = running.processes?.length || 0;
   if (running.externalCount > 0 && running.managedCount === 0) {
-    return `Найден уже запущенный winws.exe: ${total}. Можно управлять им отсюда.`;
+    return `Найден уже запущенный winws.exe / winws2.exe: ${total}. Можно управлять им отсюда.`;
   }
   if (running.externalCount > 0) {
-    return `Активно процессов: ${total}, включая внешний winws.exe`;
+    return `Активно процессов: ${total}, включая внешний winws.exe / winws2.exe`;
   }
   return `Активно процессов: ${total}`;
 }
