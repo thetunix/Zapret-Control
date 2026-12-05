@@ -362,6 +362,7 @@ function getEnginePackageMissingFiles(executablePath = winwsExe, packageRoot = r
     .filter((name) => !fs.existsSync(path.join(selectedBin, name)));
 
   if (isZapret2Executable(executablePath)) {
+    if (!fs.existsSync(path.join(selectedBin, 'cygwin1.dll'))) missing.push('cygwin1.dll');
     for (const name of ['blobs.lua', 'zapret-lib.lua', 'zapret-antidpi.lua', 'wssize-compensate.lua', 'wssize-retry.lua']) {
       if (!fs.existsSync(path.join(packageRoot, 'lua', name))) missing.push('lua\\' + name);
     }
@@ -1437,6 +1438,9 @@ async function runDiagnostics() {
   }
 
   if (isZapret2Executable(winwsExe)) {
+    add('file-cygwin1', fs.existsSync(path.join(binDir, 'cygwin1.dll')) ? 'ok' : 'error', 'cygwin1.dll',
+      fs.existsSync(path.join(binDir, 'cygwin1.dll')) ? 'Runtime DLL найден' : 'Не найден runtime DLL движка Zapret 2.',
+      fs.existsSync(path.join(binDir, 'cygwin1.dll')) ? null : 'select-engine', fs.existsSync(path.join(binDir, 'cygwin1.dll')) ? null : 'Выбрать пакет');
     for (const name of ['blobs.lua', 'zapret-lib.lua', 'zapret-antidpi.lua', 'wssize-compensate.lua', 'wssize-retry.lua']) {
       const file = path.join(luaDir, name);
       add('file-lua-' + name, fs.existsSync(file) ? 'ok' : 'error', 'lua/' + name,
@@ -2405,7 +2409,7 @@ function restoreZapretFiles(backupDir) {
 }
 
 function pruneOldBackups(keep = 3) {
-  // Каждая копия — это полный bin/lists/utils, за десяток обновлений набегают сотни мегабайт.
+  // Каждая копия — это полный bin/lua/lists/utils, за десяток обновлений набегают сотни мегабайт.
   try {
     const root = path.join(rootDir, '.zapret-backups');
     const dirs = fs.readdirSync(root, { withFileTypes: true })
