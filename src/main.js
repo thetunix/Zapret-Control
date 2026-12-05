@@ -387,7 +387,7 @@ async function selectWinwsExecutable() {
     .filter((name) => !fs.existsSync(path.join(selectedBin, name)));
 
   if (executableName === 'winws2.exe') {
-    for (const name of ['zapret-lib.lua', 'zapret-antidpi.lua']) {
+    for (const name of ['blobs.lua', 'zapret-lib.lua', 'zapret-antidpi.lua', 'wssize-compensate.lua', 'wssize-retry.lua']) {
       if (!fs.existsSync(path.join(selectedRoot, 'lua', name))) missing.push('lua\\' + name);
     }
   }
@@ -1425,7 +1425,7 @@ async function runDiagnostics() {
   }
 
   if (isZapret2Executable(winwsExe)) {
-    for (const name of ['zapret-lib.lua', 'zapret-antidpi.lua']) {
+    for (const name of ['blobs.lua', 'zapret-lib.lua', 'zapret-antidpi.lua', 'wssize-compensate.lua', 'wssize-retry.lua']) {
       const file = path.join(luaDir, name);
       add('file-lua-' + name, fs.existsSync(file) ? 'ok' : 'error', 'lua/' + name,
         fs.existsSync(file) ? 'Скрипт Zapret 2 найден' : 'Не найден Lua-скрипт движка Zapret 2.');
@@ -1443,8 +1443,10 @@ async function runDiagnostics() {
     add('strategy', 'ok', 'Выбранная стратегия', `${settings.selectedConfig}: синтаксис запуска распознан`);
   } catch (error) {
     const hasDefault = getConfigs().some((item) => item.name === 'general.bat');
+    const needsEngineSelection = /рассчитан на winws2?\.exe/i.test(error.message);
     add('strategy', 'error', 'Выбранная стратегия', error.message,
-      hasDefault ? 'reset-strategy' : null, hasDefault ? 'Выбрать general.bat' : null);
+      needsEngineSelection ? 'select-engine' : hasDefault ? 'reset-strategy' : null,
+      needsEngineSelection ? 'Выбрать движок' : hasDefault ? 'Выбрать general.bat' : null);
   }
 
   const [service, running, admin] = await Promise.all([getServiceStatus(), getWinwsStatus(), isAdministrator()]);
@@ -1673,14 +1675,14 @@ async function startZapretInner(configName, options = {}) {
       // Explicit user action may repair a stale service command line after a
       // partial update. Background/watchdog starts must never show surprise UAC.
       if (options.reason === 'manual' || options.reason === 'diagnostic-fix') {
-        log(`Служба не запустила winws.exe (${detail}); переустанавливаю службу`, 'warn');
+        log(`Служба не запустила движок Zapret (${detail}); переустанавливаю службу`, 'warn');
         await installZapretService(config.name);
         if (await waitForWinwsRunning(2500)) {
           await sendState();
           return config;
         }
       }
-      throw new Error(`Служба zapret не запустила winws.exe (${detail}). Откройте «Диагностика» или переустановите службу в настройках. Конфиг: ${config.name}.`);
+      throw new Error(`Служба zapret не запустила движок Zapret (${detail}). Откройте «Диагностика» или переустановите службу в настройках. Конфиг: ${config.name}.`);
     }
 
     await sendState();
@@ -2361,6 +2363,15 @@ function restoreZapretFiles(backupDir) {
       copyFileIfDifferent(path.join(backupDir, name), path.join(rootDir, name));
     }
   }
+  const backupBinDir = path.join(backupDir, 'bin');
+  if (fs.existsSync(backupBinDir)) {
+    for (const name of ['winws.exe', 'winws2.exe']) {
+      if (!fs.existsSync(path.join(backupBinDir, name))) fs.rmSync(path.join(rootDir, 'bin', name), { force: true });
+    }
+  }
+  if (!fs.existsSync(path.join(backupDir, 'lua'))) {
+    fs.rmSync(path.join(rootDir, 'lua'), { recursive: true, force: true });
+  }
   for (const directory of ['bin', 'lua', 'lists', 'utils']) {
     const source = path.join(backupDir, directory);
     if (fs.existsSync(source)) copyDirFiltered(source, path.join(rootDir, directory));
@@ -2394,6 +2405,10 @@ function applyUpdateFiles(sourceRoot) {
   if (fs.existsSync(driverSource)) {
     copyFileIfDifferent(driverSource, path.join(targetBinDir, 'WinDivert64.sys'));
   }
+  const sourceHasWinws = fs.existsSync(path.join(sourceRoot, 'bin', 'winws.exe'));
+  const sourceHasWinws2 = fs.existsSync(path.join(sourceRoot, 'bin', 'winws2.exe'));
+  if (sourceHasWinws2 && !sourceHasWinws) fs.rmSync(path.join(targetBinDir, 'winws.exe'), { force: true });
+  if (sourceHasWinws && !sourceHasWinws2) fs.rmSync(path.join(targetBinDir, 'winws2.exe'), { force: true });
   copyDirFiltered(path.join(sourceRoot, 'bin'), targetBinDir, (name) => name !== 'WinDivert64.sys');
 
   const sourceLuaDir = path.join(sourceRoot, 'lua');
