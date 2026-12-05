@@ -1592,7 +1592,8 @@ async function parseConfigWithEngineSelection(configName, prompt) {
   } catch (error) {
     if (!prompt || !/рассчитан на winws2?\.exe/i.test(error.message)) throw error;
     await selectWinwsExecutable();
-    return parseConfig(configName);
+    const available = getConfigs().some((item) => item.name === configName);
+    return parseConfig(available ? configName : settings.selectedConfig);
   }
 }
 
