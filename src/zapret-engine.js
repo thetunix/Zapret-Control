@@ -7,10 +7,10 @@ function findWinwsExecutable(rootDir) {
   const root = path.resolve(rootDir);
   const candidates = [
     path.join(root, 'bin', 'winws2.exe'),
-    path.join(root, 'bin', 'winws.exe'),
     path.join(root, 'exe', 'winws2.exe'),
-    path.join(root, 'exe', 'winws.exe'),
     path.join(root, 'winws2.exe'),
+    path.join(root, 'bin', 'winws.exe'),
+    path.join(root, 'exe', 'winws.exe'),
     path.join(root, 'winws.exe')
   ];
   return candidates.find((file) => fs.existsSync(file)) || null;
