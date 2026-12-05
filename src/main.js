@@ -356,6 +356,20 @@ function refreshEnginePaths() {
   configureZapretRoot(rootDir);
 }
 
+function getEnginePackageMissingFiles(executablePath = winwsExe, packageRoot = rootDir) {
+  const selectedBin = path.dirname(executablePath);
+  const missing = ['WinDivert.dll', 'WinDivert64.sys']
+    .filter((name) => !fs.existsSync(path.join(selectedBin, name)));
+
+  if (isZapret2Executable(executablePath)) {
+    for (const name of ['blobs.lua', 'zapret-lib.lua', 'zapret-antidpi.lua', 'wssize-compensate.lua', 'wssize-retry.lua']) {
+      if (!fs.existsSync(path.join(packageRoot, 'lua', name))) missing.push('lua\\' + name);
+    }
+  }
+
+  return missing;
+}
+
 async function selectWinwsExecutable() {
   const options = {
     title: 'Выберите движок Zapret',
@@ -382,15 +396,7 @@ async function selectWinwsExecutable() {
     throw new Error('Не удалось определить папку Zapret. Выберите winws.exe или winws2.exe из полной распакованной папки, где рядом находятся service.bat и general*.bat.');
   }
 
-  const selectedBin = path.dirname(selected);
-  const missing = ['WinDivert.dll', 'WinDivert64.sys']
-    .filter((name) => !fs.existsSync(path.join(selectedBin, name)));
-
-  if (executableName === 'winws2.exe') {
-    for (const name of ['blobs.lua', 'zapret-lib.lua', 'zapret-antidpi.lua', 'wssize-compensate.lua', 'wssize-retry.lua']) {
-      if (!fs.existsSync(path.join(selectedRoot, 'lua', name))) missing.push('lua\\' + name);
-    }
-  }
+  const missing = getEnginePackageMissingFiles(selected, selectedRoot);
 
   if (missing.length) {
     throw new Error('В выбранном пакете не хватает обязательных файлов: ' + missing.join(', ') + '. Выберите движок из полного архива Zapret.');
@@ -415,12 +421,16 @@ async function selectWinwsExecutable() {
 }
 
 async function ensureWinwsExecutable(options = {}) {
-  if (winwsExe && fs.existsSync(winwsExe)) return winwsExe;
+  if (!winwsExe || !fs.existsSync(winwsExe)) {
+    const detected = findWinwsExecutable(rootDir);
+    if (detected) configureZapretRoot(rootDir, detected);
+  }
 
-  const detected = findWinwsExecutable(rootDir);
-  if (detected) {
-    configureZapretRoot(rootDir, detected);
-    return winwsExe;
+  if (winwsExe && fs.existsSync(winwsExe)) {
+    const missing = getEnginePackageMissingFiles(winwsExe, rootDir);
+    if (!missing.length) return winwsExe;
+    if (options.prompt) return selectWinwsExecutable();
+    throw new Error('Пакет Zapret неполный. Не найдены файлы: ' + missing.join(', ') + '. Выберите полный пакет Zapret.');
   }
 
   if (options.prompt) return selectWinwsExecutable();
@@ -1421,14 +1431,16 @@ async function runDiagnostics() {
   ];
   for (const [name, file] of required) {
     add('file-' + name, fs.existsSync(file) ? 'ok' : 'error', name,
-      fs.existsSync(file) ? 'Файл найден' : 'Файл отсутствует. Восстановите полный пакет Zapret.');
+      fs.existsSync(file) ? 'Файл найден' : 'Файл отсутствует. Выберите полный пакет Zapret.',
+      fs.existsSync(file) ? null : 'select-engine', fs.existsSync(file) ? null : 'Выбрать пакет');
   }
 
   if (isZapret2Executable(winwsExe)) {
     for (const name of ['blobs.lua', 'zapret-lib.lua', 'zapret-antidpi.lua', 'wssize-compensate.lua', 'wssize-retry.lua']) {
       const file = path.join(luaDir, name);
       add('file-lua-' + name, fs.existsSync(file) ? 'ok' : 'error', 'lua/' + name,
-        fs.existsSync(file) ? 'Скрипт Zapret 2 найден' : 'Не найден Lua-скрипт движка Zapret 2.');
+        fs.existsSync(file) ? 'Скрипт Zapret 2 найден' : 'Не найден Lua-скрипт движка Zapret 2.',
+        fs.existsSync(file) ? null : 'select-engine', fs.existsSync(file) ? null : 'Выбрать пакет');
     }
   }
 
