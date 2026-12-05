@@ -2539,6 +2539,8 @@ function countMeaningfulLines(text) {
 
 async function runConfigTests(options) {
   await ensureWinwsExecutable({ prompt: true });
+  const initialConfigs = getConfigs();
+  if (initialConfigs.length) await parseConfigWithEngineSelection(initialConfigs[0].name, true);
   activeTest = { cancelled: false };
   cancelWindowUnload();
   scheduleStatusPoll(true);
