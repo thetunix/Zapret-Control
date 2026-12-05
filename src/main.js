@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, clipboard, globalShortcut, powerMonitor } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, clipboard, globalShortcut, powerMonitor, dialog } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const dns = require('node:dns').promises;
@@ -10,6 +10,7 @@ const { TARGET_SERVICES, summarizeStrategy, pickAlternative, shouldSuggestSwitch
 const { monotonicDownloadPercent } = require('./download-progress');
 const { TgwsProxyManager, TGWS_RELEASES_URL } = require('./tgws-proxy');
 const { copyFileIfDifferent, copyDirFiltered } = require('./update-files');
+const { findWinwsExecutable, findZapretRootForExecutable, isZapret2Executable, parseTasklistCsv, getZapret2RuntimeVariables } = require('./zapret-engine');
 
 const APP_NAME = 'Zapret Control Center';
 const UPDATE_REPO = 'Flowseal/zapret-discord-youtube';
@@ -41,11 +42,12 @@ const THEMES = [
   'custom'
 ];
 
-const rootDir = resolveZapretRoot();
-const binDir = path.join(rootDir, 'bin');
-const listsDir = path.join(rootDir, 'lists');
-const utilsDir = path.join(rootDir, 'utils');
-const winwsExe = path.join(binDir, 'winws.exe');
+let rootDir = resolveZapretRoot();
+let binDir = path.join(rootDir, 'bin');
+let listsDir = path.join(rootDir, 'lists');
+let utilsDir = path.join(rootDir, 'utils');
+let luaDir = path.join(rootDir, 'lua');
+let winwsExe = findWinwsExecutable(rootDir) || path.join(binDir, 'winws.exe');
 
 let mainWindow = null;
 let tray = null;
@@ -118,6 +120,7 @@ const CONFIGS_TTL_MS = 30000;
 const defaultSettings = {
   selectedConfig: 'general.bat',
   bestConfig: 'general.bat',
+  engineExePath: null,
   theme: 'figma',
   customTheme: {
     accent: '#7c5cff',
@@ -197,6 +200,7 @@ async function bootstrap() {
   settingsFile = path.join(app.getPath('userData'), 'settings.json');
   logFile = path.join(app.getPath('userData'), 'zapret-control.log');
   settings = loadSettings();
+  refreshEnginePaths();
   strategyHistory = Array.isArray(settings.strategyHistory) ? settings.strategyHistory.slice(0, 60) : [];
 
   if (await shouldRelaunchElevated()) {
@@ -236,7 +240,7 @@ async function bootstrap() {
 
   const runningAtLaunch = await getWinwsStatus();
   if (runningAtLaunch.active) {
-    log(`Подхвачен уже запущенный winws.exe: ${runningAtLaunch.processes.length} процесс(ов)`);
+    log(`Подхвачен уже запущенный движок Zapret: ${runningAtLaunch.processes.length} процесс(ов)`);
   }
 
   if (app.isPackaged) {
@@ -310,12 +314,117 @@ function resolveZapretRoot() {
   ].filter(Boolean);
 
   for (const candidate of candidates) {
-    if (fs.existsSync(path.join(candidate, 'bin', 'winws.exe')) && fs.existsSync(path.join(candidate, 'service.bat'))) {
-      return candidate;
+    try {
+      const hasEngine = Boolean(findWinwsExecutable(candidate));
+      const hasService = fs.existsSync(path.join(candidate, 'service.bat'));
+      const hasConfigs = fs.readdirSync(candidate).some((name) => /^general.*\.bat$/i.test(name));
+      if (hasEngine && hasService && hasConfigs) return path.resolve(candidate);
+    } catch {}
+  }
+
+  return path.resolve(candidates[0] || process.cwd());
+}
+
+function configureZapretRoot(nextRoot, executablePath = null) {
+  rootDir = path.resolve(nextRoot || process.cwd());
+  const detected = executablePath && fs.existsSync(executablePath)
+    ? path.resolve(executablePath)
+    : findWinwsExecutable(rootDir);
+
+  winwsExe = detected || path.join(rootDir, 'bin', 'winws.exe');
+  binDir = detected ? path.dirname(detected) : path.join(rootDir, 'bin');
+  listsDir = path.join(rootDir, 'lists');
+  utilsDir = path.join(rootDir, 'utils');
+  luaDir = path.join(rootDir, 'lua');
+  configsCache = null;
+  trayMenuSignature = null;
+  invalidateRuntimeStatus();
+  return winwsExe;
+}
+
+function refreshEnginePaths() {
+  const savedPath = typeof settings?.engineExePath === 'string' ? settings.engineExePath : '';
+  if (savedPath && fs.existsSync(savedPath)) {
+    const selectedRoot = findZapretRootForExecutable(savedPath);
+    if (selectedRoot) {
+      configureZapretRoot(selectedRoot, savedPath);
+      return;
     }
   }
 
-  return candidates[0] || process.cwd();
+  if (settings) settings.engineExePath = null;
+  configureZapretRoot(rootDir);
+}
+
+async function selectWinwsExecutable() {
+  const options = {
+    title: 'Выберите движок Zapret',
+    buttonLabel: 'Использовать файл',
+    properties: ['openFile'],
+    filters: [{ name: 'Исполняемый файл Zapret', extensions: ['exe'] }]
+  };
+  const result = hasWindow()
+    ? await dialog.showOpenDialog(mainWindow, options)
+    : await dialog.showOpenDialog(options);
+
+  if (result.canceled || !result.filePaths?.length) {
+    throw new Error('Выбор файла winws.exe / winws2.exe отменён.');
+  }
+
+  const selected = path.resolve(result.filePaths[0]);
+  const executableName = path.basename(selected).toLowerCase();
+  if (!['winws.exe', 'winws2.exe'].includes(executableName)) {
+    throw new Error('Нужно выбрать именно winws.exe или winws2.exe.');
+  }
+
+  const selectedRoot = findZapretRootForExecutable(selected);
+  if (!selectedRoot) {
+    throw new Error('Не удалось определить папку Zapret. Выберите winws.exe или winws2.exe из полной распакованной папки, где рядом находятся service.bat и general*.bat.');
+  }
+
+  const selectedBin = path.dirname(selected);
+  const missing = ['WinDivert.dll', 'WinDivert64.sys']
+    .filter((name) => !fs.existsSync(path.join(selectedBin, name)));
+
+  if (executableName === 'winws2.exe') {
+    for (const name of ['zapret-lib.lua', 'zapret-antidpi.lua']) {
+      if (!fs.existsSync(path.join(selectedRoot, 'lua', name))) missing.push('lua\\' + name);
+    }
+  }
+
+  if (missing.length) {
+    throw new Error('В выбранном пакете не хватает обязательных файлов: ' + missing.join(', ') + '. Выберите движок из полного архива Zapret.');
+  }
+
+  configureZapretRoot(selectedRoot, selected);
+  settings.engineExePath = selected;
+
+  const availableConfigs = readConfigsFromDisk();
+  if (!availableConfigs.some((item) => item.name === settings.selectedConfig)) {
+    settings.selectedConfig = availableConfigs[0]?.name || 'general.bat';
+  }
+  if (!availableConfigs.some((item) => item.name === settings.bestConfig)) {
+    settings.bestConfig = settings.selectedConfig;
+  }
+
+  ensureRequiredLists();
+  saveSettings();
+  log('Выбран движок ' + path.basename(selected) + ': ' + selected);
+  sendState().catch(() => {});
+  return selected;
+}
+
+async function ensureWinwsExecutable(options = {}) {
+  if (winwsExe && fs.existsSync(winwsExe)) return winwsExe;
+
+  const detected = findWinwsExecutable(rootDir);
+  if (detected) {
+    configureZapretRoot(rootDir, detected);
+    return winwsExe;
+  }
+
+  if (options.prompt) return selectWinwsExecutable();
+  throw new Error('Не найден winws.exe или winws2.exe. Выберите исполняемый файл из полной папки Zapret.');
 }
 
 async function shouldRelaunchElevated() {
@@ -610,7 +719,7 @@ async function runStatusPoll() {
     await refreshRuntimeStatus(true);
     if (runtimeStatus.running.active) lastActiveConfig = settings.selectedConfig;
     if (previousActive && !runtimeStatus.running.active && !intentionalStop && settings.watchdog) {
-      triggerWatchdogRestart('процесс winws.exe пропал');
+      triggerWatchdogRestart('процесс Zapret пропал');
     }
     await sendState({ refresh: false });
   } catch {
@@ -911,7 +1020,7 @@ function syncLoginItem() {
 
 function ensureZapretFiles() {
   if (!fs.existsSync(winwsExe)) {
-    log(`winws.exe не найден: ${winwsExe}`, 'error');
+    log(`Движок winws.exe / winws2.exe не найден: ${winwsExe}`, 'error');
   }
   fs.mkdirSync(listsDir, { recursive: true });
   fs.mkdirSync(utilsDir, { recursive: true });
@@ -1205,6 +1314,9 @@ function readConfigsFromDisk() {
 }
 
 function readStrategyForEditor(configName) {
+  if (isZapret2Executable(winwsExe)) {
+    throw new Error('Редактор стратегий пока поддерживает формат Zapret 1. Пресеты Zapret 2 используют Lua-профили и запускаются без преобразования.');
+  }
   const found = getConfigs().find((item) => item.name === configName);
   if (!found) throw new Error('Выберите стратегию из списка');
   const source = fs.readFileSync(found.path, 'utf8');
@@ -1276,8 +1388,9 @@ function readGameFilterMode(fallback = 'disabled') {
   const flag = path.join(utilsDir, 'game_filter.enabled');
   if (!fs.existsSync(flag)) return 'disabled';
 
-  const mode = fs.readFileSync(flag, 'utf8').trim().toLowerCase();
-  return ['all', 'tcp', 'udp'].includes(mode) ? mode : fallback;
+  const raw = fs.readFileSync(flag, 'utf8').trim().toLowerCase();
+  const mode = raw.match(/^(?:mode=)?(disabled|all|tcp|udp)$/im)?.[1] || raw;
+  return ['disabled', 'all', 'tcp', 'udp'].includes(mode) ? mode : fallback;
 }
 
 function setGameFilterMode(mode) {
@@ -1295,16 +1408,30 @@ async function runDiagnostics() {
   const add = (id, level, title, detail, fixId = null, fixLabel = null) => {
     rows.push({ id, level, title, detail, fixId, fixLabel });
   };
+  const engineFound = fs.existsSync(winwsExe);
+  add('file-engine', engineFound ? 'ok' : 'error',
+    engineFound ? path.basename(winwsExe) : 'winws.exe / winws2.exe',
+    engineFound ? 'Движок найден: ' + winwsExe : 'Движок отсутствует. Выберите winws.exe или winws2.exe из полной папки Zapret.',
+    engineFound ? null : 'select-engine', engineFound ? null : 'Выбрать файл');
+
   const required = [
-    ['winws.exe', winwsExe],
     ['WinDivert.dll', path.join(binDir, 'WinDivert.dll')],
     ['WinDivert64.sys', path.join(binDir, 'WinDivert64.sys')],
     ['service.bat', path.join(rootDir, 'service.bat')]
   ];
   for (const [name, file] of required) {
-    add(`file-${name}`, fs.existsSync(file) ? 'ok' : 'error', name,
-      fs.existsSync(file) ? 'Файл найден' : 'Файл отсутствует. Восстановите пакет Zapret через обновление.');
+    add('file-' + name, fs.existsSync(file) ? 'ok' : 'error', name,
+      fs.existsSync(file) ? 'Файл найден' : 'Файл отсутствует. Восстановите полный пакет Zapret.');
   }
+
+  if (isZapret2Executable(winwsExe)) {
+    for (const name of ['zapret-lib.lua', 'zapret-antidpi.lua']) {
+      const file = path.join(luaDir, name);
+      add('file-lua-' + name, fs.existsSync(file) ? 'ok' : 'error', 'lua/' + name,
+        fs.existsSync(file) ? 'Скрипт Zapret 2 найден' : 'Не найден Lua-скрипт движка Zapret 2.');
+    }
+  }
+
   const requiredLists = ['list-general.txt', 'list-general-user.txt', 'list-exclude.txt', 'ipset-all.txt'];
   const missingLists = requiredLists.filter((name) => !fs.existsSync(path.join(listsDir, name)));
   add('lists', missingLists.length ? 'error' : 'ok', 'Списки доменов/IP',
@@ -1322,11 +1449,11 @@ async function runDiagnostics() {
 
   const [service, running, admin] = await Promise.all([getServiceStatus(), getWinwsStatus(), isAdministrator()]);
   add('process', running.active ? 'ok' : 'warning', 'Процесс Zapret',
-    running.active ? `Запущено процессов winws.exe: ${running.processes.length}` : 'Zapret не запущен',
+    running.active ? `Запущено процессов winws.exe / winws2.exe: ${running.processes.length}` : 'Zapret не запущен',
     !running.active ? 'restart-zapret' : null, !running.active ? 'Запустить' : null);
   const brokenService = service.installed && service.state === 'RUNNING' && !running.active;
   add('service', brokenService ? 'error' : service.installed ? (service.state === 'RUNNING' ? 'ok' : 'warning') : 'info',
-    'Служба Windows', brokenService ? 'Windows показывает RUNNING, но winws.exe отсутствует — служба требует восстановления' :
+    'Служба Windows', brokenService ? 'Windows показывает RUNNING, но процесс winws.exe / winws2.exe отсутствует — служба требует восстановления' :
       service.installed ? `Установлена, состояние: ${service.state}` : 'Не установлена (не обязательна)',
     brokenService || !service.installed ? 'install-service' : null,
     brokenService ? 'Восстановить службу' : !service.installed ? 'Установить' : null);
@@ -1361,6 +1488,9 @@ async function applyDiagnosticFix(fixId) {
   switch (fixId) {
     case 'restore-lists':
       ensureRequiredLists();
+      break;
+    case 'select-engine':
+      await selectWinwsExecutable();
       break;
     case 'reset-strategy':
       if (!getConfigs().some((item) => item.name === 'general.bat')) throw new Error('general.bat не найден');
@@ -1401,12 +1531,12 @@ function getGameFilterValues() {
 function parseConfig(configName) {
   const safeName = path.basename(configName || settings.selectedConfig);
   const configPath = path.join(rootDir, safeName);
-  if (!fs.existsSync(configPath)) throw new Error(`Конфиг не найден: ${safeName}`);
+  if (!fs.existsSync(configPath)) throw new Error('Конфиг не найден: ' + safeName);
 
   const raw = fs.readFileSync(configPath, 'utf8');
   const lines = raw.split(/\r?\n/);
-  const startIndex = lines.findIndex((line) => /winws\.exe/i.test(line));
-  if (startIndex === -1) throw new Error(`В ${safeName} не найден запуск winws.exe`);
+  const startIndex = lines.findIndex((line) => !/^\s*(::|rem\s)/i.test(line) && /winws2?\.exe/i.test(line));
+  if (startIndex === -1) throw new Error('В ' + safeName + ' не найден запуск winws.exe или winws2.exe');
 
   let joined = '';
   for (let index = startIndex; index < lines.length; index += 1) {
@@ -1414,13 +1544,20 @@ function parseConfig(configName) {
     if (!line) continue;
     const continues = /\^\s*$/.test(line);
     line = line.replace(/\^\s*$/, '');
-    joined += ` ${line}`;
+    joined += ' ' + line;
     if (!continues) break;
   }
 
-  const lower = joined.toLowerCase();
-  const exeIndex = lower.indexOf('winws.exe');
-  let argText = joined.slice(exeIndex + 'winws.exe'.length).trim();
+  const executableMatch = joined.match(/winws2?\.exe/i);
+  if (!executableMatch) throw new Error('Не удалось определить движок в ' + safeName);
+
+  const configEngine = executableMatch[0].toLowerCase();
+  const selectedEngine = path.basename(winwsExe).toLowerCase();
+  if (configEngine !== selectedEngine) {
+    throw new Error('Конфиг ' + safeName + ' рассчитан на ' + configEngine + ', а выбран ' + selectedEngine + '. Используйте совместимый пакет Zapret.');
+  }
+
+  let argText = joined.slice(executableMatch.index + executableMatch[0].length).trim();
   if (argText.startsWith('"')) argText = argText.slice(1).trim();
   argText = expandBatchVariables(argText);
   const args = splitArgs(argText).filter(Boolean);
@@ -1430,19 +1567,25 @@ function parseConfig(configName) {
     file: configPath,
     exe: winwsExe,
     args,
-    commandLine: `${quoteCommandArg(winwsExe)} ${args.map(quoteCommandArg).join(' ')}`
+    commandLine: quoteCommandArg(winwsExe) + ' ' + args.map(quoteCommandArg).join(' ')
   };
 }
 
 function expandBatchVariables(input) {
   const game = getGameFilterValues();
+  const youtubeWs = isZapret2Executable(winwsExe)
+    ? getZapret2RuntimeVariables(utilsDir, luaDir)
+    : { options: '', profile: '' };
   const replacements = {
     '%BIN%': ensureTrailingSlash(binDir),
     '%LISTS%': ensureTrailingSlash(listsDir),
+    '%LUA%': ensureTrailingSlash(luaDir),
     '%~dp0': ensureTrailingSlash(rootDir),
     '%GameFilter%': game.game,
     '%GameFilterTCP%': game.tcp,
-    '%GameFilterUDP%': game.udp
+    '%GameFilterUDP%': game.udp,
+    '%YoutubeWSOptions%': youtubeWs.options,
+    '%YoutubeWSProfile%': youtubeWs.profile
   };
 
   let output = input.replace(/\^!/g, '!').replace(/\^"/g, '"');
@@ -1488,9 +1631,9 @@ async function startZapret(configName, options = {}) {
 }
 
 async function startZapretInner(configName, options = {}) {
+  await ensureWinwsExecutable({ prompt: ['manual', 'autostart', 'diagnostic-fix'].includes(options.reason) });
   const config = parseConfig(configName || settings.selectedConfig);
   ensureRequiredLists();
-  if (!fs.existsSync(winwsExe)) throw new Error(`winws.exe не найден: ${winwsExe}. Проверьте антивирус и восстановите файлы Zapret.`);
 
   const service = await getServiceStatus();
   if (service.installed && options.useService !== false) {
@@ -1571,17 +1714,17 @@ async function startZapretInner(configName, options = {}) {
     splitLines(chunk).forEach((line) => log(`[winws] ${line}`, 'warn'));
   });
   winwsChild.on('error', (error) => {
-    log(`winws.exe не стартовал: ${error.message}`, 'error');
+    log(`Движок Zapret не стартовал: ${error.message}`, 'error');
   });
   winwsChild.on('exit', (code, signal) => {
     const child = winwsChild;
-    log(`winws.exe остановлен: code=${code ?? 'null'} signal=${signal ?? 'null'}`);
+    log(`Движок Zapret остановлен: code=${code ?? 'null'} signal=${signal ?? 'null'}`);
     winwsChild = null;
     child?.stdout?.removeAllListeners();
     child?.stderr?.removeAllListeners();
 
     if (!intentionalStop && !isQuitting && settings.watchdog) {
-      triggerWatchdogRestart(`winws.exe завершился (code=${code ?? 'null'})`);
+      triggerWatchdogRestart(`Движок Zapret завершился (code=${code ?? 'null'})`);
     }
     sendState().catch(() => {});
   });
@@ -1650,7 +1793,7 @@ async function stopZapretProcesses(options = {}) {
 
     if (killProcesses) {
       // taskkill вместо powershell: тот же результат за доли памяти и времени.
-      await execFileQuiet('taskkill.exe', ['/IM', 'winws.exe', '/F'], 8000);
+      await Promise.all(['winws.exe', 'winws2.exe'].map((name) => execFileQuiet('taskkill.exe', ['/IM', name, '/F'], 8000)));
     }
 
     if (!quiet) log('zapret остановлен');
@@ -1667,52 +1810,38 @@ async function enableTcpTimestamps() {
 }
 
 async function getWinwsStatus() {
-  // tasklist.exe стоит ~2 МБ и миллисекунды CPU, powershell.exe — десятки мегабайт на каждый опрос.
-  try {
-    const { stdout } = await execFileAsync('tasklist.exe', ['/FI', 'IMAGENAME eq winws.exe', '/NH', '/FO', 'CSV'], {
-      timeout: 5000,
-      maxBuffer: 256 * 1024
-    });
-    const processes = parseTasklistCsv(stdout).map(normalizeWinwsProcess);
-    const managedCount = processes.filter((processInfo) => processInfo.managed).length;
-    return {
-      active: processes.length > 0,
-      processes,
-      managedCount,
-      externalCount: processes.length - managedCount,
-      memoryKb: processes.reduce((sum, item) => sum + (item.MemoryKb || 0), 0)
-    };
-  } catch {
-    const alive = Boolean(winwsChild && !winwsChild.killed);
-    return {
-      active: alive,
-      processes: alive ? [{ ProcessId: winwsChild.pid, managed: true, source: 'zapret' }] : [],
-      managedCount: alive ? 1 : 0,
-      externalCount: 0,
-      memoryKb: 0
-    };
-  }
-}
+  const processNames = ['winws.exe', 'winws2.exe'];
+  const outputs = await Promise.all(processNames.map(async (name) => {
+    try {
+      const { stdout } = await execFileAsync('tasklist.exe', ['/FI', 'IMAGENAME eq ' + name, '/NH', '/FO', 'CSV'], {
+        timeout: 5000,
+        maxBuffer: 256 * 1024
+      });
+      return stdout;
+    } catch (error) {
+      return error.stdout || '';
+    }
+  }));
 
-function parseTasklistCsv(stdout) {
-  const rows = [];
-
-  for (const line of String(stdout).split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || !/^"winws\.exe"/i.test(trimmed)) continue;
-
-    const cells = trimmed.split('","').map((cell) => cell.replace(/^"|"$/g, ''));
-    const pid = Number(cells[1]);
-    if (!Number.isFinite(pid)) continue;
-
-    rows.push({
-      ProcessId: pid,
-      SessionName: cells[2] || '',
-      MemoryKb: Number(String(cells[4] || '').replace(/[^\d]/g, '')) || 0
+  const processes = outputs.flatMap(parseTasklistCsv).map(normalizeWinwsProcess);
+  if (!processes.length && winwsChild && !winwsChild.killed) {
+    processes.push({
+      ImageName: path.basename(winwsExe),
+      ProcessId: winwsChild.pid,
+      MemoryKb: 0,
+      managed: true,
+      source: 'zapret'
     });
   }
 
-  return rows;
+  const managedCount = processes.filter((processInfo) => processInfo.managed).length;
+  return {
+    active: processes.length > 0,
+    processes,
+    managedCount,
+    externalCount: processes.length - managedCount,
+    memoryKb: processes.reduce((sum, item) => sum + (item.MemoryKb || 0), 0)
+  };
 }
 
 function normalizeWinwsProcess(processInfo) {
@@ -2142,10 +2271,14 @@ async function applyZapretUpdate(latestVersion, options = {}) {
     const backupDir = backupZapretFiles();
     try {
       applyUpdateFiles(extractedRoot);
+      settings.engineExePath = null;
+      refreshEnginePaths();
       ensureRequiredLists();
+      saveSettings();
     } catch (error) {
       try {
         restoreZapretFiles(backupDir);
+        refreshEnginePaths();
         log('Неудачное обновление отменено — восстановлены предыдущие файлы Zapret', 'warn');
       } catch (restoreError) {
         log(`Не удалось полностью откатить обновление: ${restoreError.message}`, 'error');
@@ -2194,7 +2327,7 @@ function findExtractedZapretRoot(startDir) {
   const stack = [startDir];
   while (stack.length) {
     const current = stack.pop();
-    if (fs.existsSync(path.join(current, 'service.bat'))) return current;
+    if (fs.existsSync(path.join(current, 'service.bat')) && fs.readdirSync(current).some((name) => /^general.*\.bat$/i.test(name))) return current;
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (entry.isDirectory()) stack.push(path.join(current, entry.name));
     }
@@ -2213,7 +2346,7 @@ function backupZapretFiles() {
     }
   }
 
-  for (const dir of ['bin', 'lists', 'utils']) {
+  for (const dir of ['bin', 'lua', 'lists', 'utils']) {
     const source = path.join(rootDir, dir);
     if (fs.existsSync(source)) fs.cpSync(source, path.join(backupDir, dir), { recursive: true });
   }
@@ -2228,8 +2361,9 @@ function restoreZapretFiles(backupDir) {
       copyFileIfDifferent(path.join(backupDir, name), path.join(rootDir, name));
     }
   }
-  for (const directory of ['bin', 'lists', 'utils']) {
-    copyDirFiltered(path.join(backupDir, directory), path.join(rootDir, directory));
+  for (const directory of ['bin', 'lua', 'lists', 'utils']) {
+    const source = path.join(backupDir, directory);
+    if (fs.existsSync(source)) copyDirFiltered(source, path.join(rootDir, directory));
   }
   configsCache = null;
 }
@@ -2251,13 +2385,22 @@ function pruneOldBackups(keep = 3) {
 }
 
 function applyUpdateFiles(sourceRoot) {
+  const targetBinDir = path.join(rootDir, 'bin');
+  fs.mkdirSync(targetBinDir, { recursive: true });
+
   // Touch the kernel driver first: if Windows still holds a different driver
-  // open, fail before changing *anything*, including service.bat's version.
+  // open, fail before changing anything, including service.bat's version.
   const driverSource = path.join(sourceRoot, 'bin', 'WinDivert64.sys');
   if (fs.existsSync(driverSource)) {
-    copyFileIfDifferent(driverSource, path.join(binDir, 'WinDivert64.sys'));
+    copyFileIfDifferent(driverSource, path.join(targetBinDir, 'WinDivert64.sys'));
   }
-  copyDirFiltered(path.join(sourceRoot, 'bin'), binDir, (name) => name !== 'WinDivert64.sys');
+  copyDirFiltered(path.join(sourceRoot, 'bin'), targetBinDir, (name) => name !== 'WinDivert64.sys');
+
+  const sourceLuaDir = path.join(sourceRoot, 'lua');
+  if (fs.existsSync(sourceLuaDir)) {
+    copyDirFiltered(sourceLuaDir, path.join(rootDir, 'lua'));
+  }
+
   mergeListsDirectory(path.join(sourceRoot, 'lists'), listsDir);
   copyDirFiltered(path.join(sourceRoot, 'utils'), utilsDir, (name) => !/\.enabled$/i.test(name));
 
@@ -2266,7 +2409,8 @@ function applyUpdateFiles(sourceRoot) {
       copyFileIfDifferent(path.join(sourceRoot, name), path.join(rootDir, name));
     }
   }
-  // Only advertise the new version after the binaries and strategies landed.
+
+  // Only advertise the new version after binaries, Lua scripts and strategies landed.
   const serviceSource = path.join(sourceRoot, 'service.bat');
   if (fs.existsSync(serviceSource)) copyFileIfDifferent(serviceSource, path.join(rootDir, 'service.bat'));
 }
@@ -2354,6 +2498,7 @@ function countMeaningfulLines(text) {
 }
 
 async function runConfigTests(options) {
+  await ensureWinwsExecutable({ prompt: true });
   activeTest = { cancelled: false };
   cancelWindowUnload();
   scheduleStatusPoll(true);
@@ -2609,7 +2754,7 @@ async function attemptSmartSwitch(failed) {
   if (!running.active) return;
   const service = await getServiceStatus();
   if ((!service.installed && running.managedCount === 0) || running.processes.length > 1) {
-    monitorState.message = 'Найден сторонний или дополнительный winws.exe. Автопереключение остановлено для безопасности.';
+    monitorState.message = 'Найден сторонний или дополнительный процесс winws.exe / winws2.exe. Автопереключение остановлено для безопасности.';
     send('monitor:update', monitorState);
     return;
   }
@@ -2886,6 +3031,7 @@ function quoteCommandArg(arg) {
 }
 
 async function installZapretService(configName) {
+  await ensureWinwsExecutable({ prompt: true });
   ensureRequiredLists();
   const config = parseConfig(configName);
   const admin = await isAdministrator();
@@ -2893,7 +3039,7 @@ async function installZapretService(configName) {
   if (!admin) {
     await runElevatedServiceInstall(config);
     if (!await waitForWinwsRunning()) {
-      throw new Error(`Служба переустановлена, но winws.exe не запустился (${await getStoppedServiceDetail()}). Проверьте блокировки драйвера WinDivert.`);
+      throw new Error(`Служба переустановлена, но движок Zapret не запустился (${await getStoppedServiceDetail()}). Проверьте блокировки драйвера WinDivert.`);
     }
     settings.bestConfig = config.name;
     settings.selectedConfig = config.name;
@@ -2924,7 +3070,7 @@ async function installZapretService(configName) {
   ], 5000);
   await runServiceCommand(['start', SERVICE_NAME]);
   if (!await waitForWinwsRunning()) {
-    throw new Error(`Служба установлена, но winws.exe не запустился (${await getStoppedServiceDetail()}). Проверьте блокировки драйвера WinDivert.`);
+    throw new Error(`Служба установлена, но движок Zapret не запустился (${await getStoppedServiceDetail()}). Проверьте блокировки драйвера WinDivert.`);
   }
   settings.bestConfig = config.name;
   settings.selectedConfig = config.name;
@@ -2964,6 +3110,7 @@ async function runElevatedServiceInstall(config) {
     'sc delete zapret >nul 2>&1',
     'ping -n 3 127.0.0.1 >nul',
     'taskkill /IM winws.exe /F >nul 2>&1',
+    'taskkill /IM winws2.exe /F >nul 2>&1',
     'netsh interface tcp set global timestamps=enabled >nul 2>&1',
     `sc create ${SERVICE_NAME} binPath= "${binPathArg}" DisplayName= "${SERVICE_NAME}" start= auto`,
     'if errorlevel 1 exit /b %errorlevel%',
@@ -2994,6 +3141,7 @@ async function runElevatedServiceRemove() {
     'sc stop zapret >nul 2>&1',
     'sc delete zapret >nul 2>&1',
     'taskkill /IM winws.exe /F >nul 2>&1',
+    'taskkill /IM winws2.exe /F >nul 2>&1',
     'sc stop WinDivert >nul 2>&1',
     'sc delete WinDivert >nul 2>&1',
     'sc stop WinDivert14 >nul 2>&1',
@@ -3108,7 +3256,7 @@ async function runServiceCommand(args) {
 
 function describeServiceError(code, transcript = '') {
   const messages = {
-    2: 'Windows не нашла winws.exe (код 2). Проверьте, что антивирус не удалил файл из папки zapret\\bin.',
+    2: 'Windows не нашла исполняемый файл движка (код 2). Проверьте, что антивирус не удалил winws.exe или winws2.exe из папки bin.',
     5: 'Отказано в доступе (код 5). Запустите приложение от имени администратора.',
     577: 'Windows не приняла драйвер WinDivert (код 577). Отключите проверку подписи драйверов или временно приостановите антивирус.',
     1053: 'Служба не ответила вовремя (код 1053). Обычно это блокировка антивирусом или конфликт с другим обходом DPI.',
