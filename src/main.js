@@ -374,6 +374,7 @@ async function selectWinwsExecutable() {
   const options = {
     title: 'Выберите движок Zapret',
     buttonLabel: 'Использовать файл',
+    defaultPath: fs.existsSync(binDir) ? binDir : rootDir,
     properties: ['openFile'],
     filters: [{ name: 'Исполняемый файл Zapret', extensions: ['exe'] }]
   };
@@ -1645,7 +1646,7 @@ async function startZapret(configName, options = {}) {
 }
 
 async function startZapretInner(configName, options = {}) {
-  await ensureWinwsExecutable({ prompt: ['manual', 'autostart', 'diagnostic-fix'].includes(options.reason) });
+  await ensureWinwsExecutable({ prompt: ['manual', 'autostart', 'diagnostic-fix', 'tray', 'tray-config'].includes(options.reason) });
   const config = parseConfig(configName || settings.selectedConfig);
   ensureRequiredLists();
 
