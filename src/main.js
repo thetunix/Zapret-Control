@@ -1586,6 +1586,16 @@ function parseConfig(configName) {
   };
 }
 
+async function parseConfigWithEngineSelection(configName, prompt) {
+  try {
+    return parseConfig(configName);
+  } catch (error) {
+    if (!prompt || !/рассчитан на winws2?\.exe/i.test(error.message)) throw error;
+    await selectWinwsExecutable();
+    return parseConfig(configName);
+  }
+}
+
 function expandBatchVariables(input) {
   const game = getGameFilterValues();
   const youtubeWs = isZapret2Executable(winwsExe)
@@ -1647,7 +1657,8 @@ async function startZapret(configName, options = {}) {
 
 async function startZapretInner(configName, options = {}) {
   await ensureWinwsExecutable({ prompt: ['manual', 'autostart', 'diagnostic-fix', 'tray', 'tray-config'].includes(options.reason) });
-  const config = parseConfig(configName || settings.selectedConfig);
+  const promptForEngine = ['manual', 'autostart', 'diagnostic-fix', 'tray', 'tray-config'].includes(options.reason);
+  const config = await parseConfigWithEngineSelection(configName || settings.selectedConfig, promptForEngine);
   ensureRequiredLists();
 
   const service = await getServiceStatus();
@@ -3061,7 +3072,7 @@ function quoteCommandArg(arg) {
 async function installZapretService(configName) {
   await ensureWinwsExecutable({ prompt: true });
   ensureRequiredLists();
-  const config = parseConfig(configName);
+  const config = await parseConfigWithEngineSelection(configName, true);
   const admin = await isAdministrator();
 
   if (!admin) {
