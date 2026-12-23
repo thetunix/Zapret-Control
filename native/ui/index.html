@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>Zapret Control Center</title><link rel="stylesheet" href="app.css"><script defer src="app.js"></script></head><body>
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-mark" viewBox="0 0 34 32"><path d="M7 3h24L18 17h7L4 30l9-13H4L18 6H7z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M10 9v11"/></symbol>
+<symbol id="i-profiles" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 17l9 5 9-5"/></symbol>
+<symbol id="i-proxy" viewBox="0 0 24 24"><path d="m3 11 18-7-4 16-6-5-3 3v-6l9-6-11 7z"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M6 4h13v16H6zM9 8h7M9 12h7M9 16h4"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></symbol>
+<symbol id="i-engine" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M10 2v4m4-4v4m-4 12v4m4-4v4M2 10h4m-4 4h4m12-4h4m-4 4h4"/><path d="M10 10h4v4h-4z"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 6v5h-5M4 18v-5h5"/><path d="M19 11a7 7 0 0 0-12-5m-2 7a7 7 0 0 0 12 5"/></symbol>
+<symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14m6 0v5H5V8h5"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v10H3z"/></symbol>
+<symbol id="i-diag" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+</defs></svg>
+<div class="shell">
+<aside><div class="brand"><svg class="brandmark"><use href="#i-mark"/></svg><div><strong>Zapret</strong><small>CONTROL CENTER</small></div></div>
+<nav aria-label="Разделы"><p class="nav-label">РАБОЧАЯ ОБЛАСТЬ</p>
+<button data-page="overview"><svg><use href="#i-overview"/></svg>Обзор</button><button data-page="profiles"><svg><use href="#i-profiles"/></svg>Профили</button><button data-page="proxy"><svg><use href="#i-proxy"/></svg>Telegram</button><button data-page="journal"><svg><use href="#i-log"/></svg>Журнал</button>
+<p class="nav-label second">ПРИЛОЖЕНИЕ</p><button data-page="settings"><svg><use href="#i-settings"/></svg>Настройки</button></nav>
+<div class="sidebar-foot"><span class="indicator"></span><span>Локальный центр</span><small>0.4 · PREVIEW</small></div></aside>
+<main id="main"><header><div class="crumb"><span>Центр управления</span><span class="slash">/</span><b id="crumb">Обзор</b></div><button id="refresh" data-act="refresh" class="quiet" title="Обновить состояние"><svg><use href="#i-refresh"/></svg>Обновить</button></header>
+<div id="live" role="status" aria-live="polite"></div><div id="view"><h1>Обзор</h1><p class="sub">Получаем локальное состояние…</p></div>
+</main></div>
+<div id="notice" role="status" aria-live="polite"></div>
+<dialog id="modal"><form method="dialog"><h2 id="modal-title"></h2><p id="modal-body"></p><div class="actions"><button value="cancel" class="quiet">Отмена</button><button id="modal-ok" value="ok" class="primary">Продолжить</button></div></form></dialog>
+</body></html>

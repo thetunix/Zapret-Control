@@ -1,0 +1,10 @@
+{
+  "identifier": "desktop",
+  "description": "The single local application window only.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

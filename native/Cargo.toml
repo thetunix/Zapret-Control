@@ -1,0 +1,28 @@
+[package]
+name = "zapret-control-native"
+version = "0.4.0-alpha.1"
+description = "Zapret Control Center — Windows workbench"
+edition = "2021"
+publish = false
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "~2.12", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+rfd = "0.15"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+tempfile = "3"
+reqwest = {version="0.12",default-features=false,features=["blocking","json","rustls-tls"]}
+sha2 = "0.10"
+dunce = "1"
+open = "5"
+windows-sys = {version="0.61",features=["Win32_Foundation","Win32_System_Diagnostics_ToolHelp","Win32_System_Threading","Win32_System_Services","Win32_UI_WindowsAndMessaging","Win32_System_ProcessStatus"]}
+[profile.release]
+strip = true
