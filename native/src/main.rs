@@ -429,6 +429,10 @@ async fn apply_import(revision: String, core: State<'_, Arc<Core>>) -> Res<()> {
     }).await
 }
 #[tauri::command]
+fn hide_center(app: tauri::AppHandle) -> Res<()> {
+    app.get_webview_window("main").ok_or("Окно не найдено")?.hide().map_err(|e| e.to_string())
+}
+#[tauri::command]
 fn quit_center(app: tauri::AppHandle) {
     app.exit(0)
 }
@@ -551,6 +555,7 @@ fn main() {
             check_profiles,
             preview_import,
             apply_import,
+            hide_center,
             quit_center
         ])
         .on_window_event(|w, e| {

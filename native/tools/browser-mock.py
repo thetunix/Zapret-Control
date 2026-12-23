@@ -1,24 +1,27 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import time, json
-root = Path.cwd()
+import os,json
+
+root=Path.cwd()
+screens=root/'native/screens'
+screens.mkdir(exist_ok=True)
 with sync_playwright() as p:
- browser = p.chromium.launch(channel='msedge' if __import__('os').name=='nt' else None, args=['--no-sandbox','--disable-dev-shm-usage'])
+ browser=p.chromium.launch(channel='msedge' if os.name=='nt' else None,args=['--no-sandbox','--disable-dev-shm-usage'])
  page=browser.new_page(viewport={"width":1060,"height":710},device_scale_factor=1)
  errors=[]
  page.on('pageerror',lambda err:errors.append(str(err)))
- calls=[]
  page.add_init_script("""window.__calls=[]; window.__snap={
     autoProxy:false,closeToTray:false,startMinimized:false,busy:false,warning:null,classic:true,isolated:true,
-    service:{kind:'stopped',detail:'Служба остановлена'}, localEngine:{kind:'stopped',profile:null},
-    selectedProfile:'general.bat',proxy:{kind:'stopped',installed:true,detail:'Готов к запуску',version:'1.0'},
-    package:{path:'E:\\\\Zapret Control Center\\\\zapret',engine:'bin/winws.exe',profiles:['general.bat','general (ALT).bat'],checks:[{name:'Движок',ok:true,note:'winws.exe'}]},
-    logs:[{at:1766532600,level:'info',text:'Центр управления открыт'}],
+    service:{kind:'stopped',detail:'Установленная служба остановлена'}, localEngine:{kind:'stopped',profile:null},
+    selectedProfile:'general.bat',proxy:{kind:'stopped',installed:true,detail:'Компонент установлен',version:'1.0'},
+    package:{path:'E:\\\\Zapret Control Center\\\\zapret',engine:'bin/winws.exe',profiles:['general.bat','general (ALT).bat','general (ALT2).bat'],checks:[{name:'Движок',ok:true,note:'winws.exe'},{name:'Профили',ok:true,note:'3 найдено'},{name:'Каталог списков',ok:true,note:'lists'}]},
+    logs:[{at:1766532600,level:'info',text:'Центр управления открыт'},{at:1766532520,level:'ok',text:'Папка пакета выбрана'}],
     monitor:{checkedAt:1766532600,service:'stopped',engine:'stopped',proxy:'stopped'},transitions:[{checkedAt:1766532600,service:'stopped',engine:'stopped',proxy:'stopped'}],
     legacyHistory:[],legacyBestProfile:null
  };window.__TAURI__={core:{invoke:async (n,a)=>{
     __calls.push({n,a});
     if(n==='snapshot') return structuredClone(__snap);
+    if(n==='hide_center')return;
     if(n==='check_profiles')return [{name:'general.bat',ok:true,detail:'Читается нативным загрузчиком · 13 аргументов'},{name:'general (ALT).bat',ok:false,detail:'Неподдерживаемый путь'}];
     if(n==='preview_import')return {fileName:'C:\\\\classic\\\\settings.json',revision:'preview-test',selectedProfile:'general.bat',bestProfile:'general.bat',startMinimized:true,history:[{config:'general.bat',ok:12,total:100,checkedAt:1766532600000}]};
     if(n==='apply_import'){if(a.revision!=='preview-test')throw 'Revision mismatch';__snap.legacyHistory=[{config:'general.bat',ok:12,total:100,checkedAt:1766532600000}];__snap.legacyBestProfile='general.bat';__snap.startMinimized=true;return;}
@@ -26,42 +29,128 @@ with sync_playwright() as p:
     if(n==='read_domains')return {revision:'mock',text:'example.org'};
     if(n==='save_domains')return 'Сохранено в тестовом хранилище';
     if(n==='choose_profile'){__snap.selectedProfile=a.name;return;}
-    if(n==='action')return 'Готово';
+    if(n==='action'){
+      const name=a.name;await new Promise(r=>setTimeout(r,80));
+      if(name==='profileStart')__snap.localEngine={kind:'running',profile:__snap.selectedProfile};
+      if(name==='profileStop')__snap.localEngine={kind:'stopped',profile:null};
+      if(name==='serviceStart')__snap.service={kind:'running',detail:'Служба работает'};
+      if(name==='serviceStop')__snap.service={kind:'stopped',detail:'Служба остановлена'};
+      if(name==='proxyStart')__snap.proxy.kind='running';
+      if(name==='proxyStop')__snap.proxy.kind='stopped';
+      return 'Тестовое действие выполнено';
+    }
     throw 'Unexpected command: '+n;
  }}};
  """)
+ def nav(name): page.locator(f'nav [data-page="{name}"]').click()
+ def wait_text(s): page.get_by_text(s,exact=True).first.wait_for()
+ def button(s): return page.get_by_role('button',name=s,exact=True)
+ def snapshot_file(name):
+  page.locator('main').evaluate('(m)=>m.scrollTop=0')
+  page.screenshot(path=str(screens/name),animations='disabled')
+ def no_overflow(width):
+  page.set_viewport_size({"width":width,"height":710 if width>800 else 540})
+  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+  assert page.locator('main').evaluate('m=>m.scrollWidth<=m.clientWidth+1'),width
+ def wait_calls(name,num):
+  page.wait_for_function("(x)=>__calls.filter(c=>c.n==='action'&&c.a.name===x[0]).length===x[1]",arg=[name,num])
  page.goto((root/'native/ui/index.html').as_uri())
- page.wait_for_selector('h1:text("Обзор")')
- page.locator('nav [data-page="profiles"]').click()
- page.wait_for_selector('h1:text("Профили")')
- page.get_by_role('button',name='Проверить',exact=True).click()
- page.get_by_text('Не поддержан',exact=True).wait_for()
- assert page.get_by_text('Читается',exact=True).is_visible()
- assert not any(c['n']=='action' for c in page.evaluate('__calls'))
- page.locator('nav [data-page="settings"]').click()
- page.get_by_role('button',name='Посмотреть').click()
- page.get_by_role('button',name='Импортировать',exact=True).click()
- page.locator('#modal').get_by_role('button',name='Импортировать').click()
- page.get_by_role('switch',name='Запускать центр в трее').wait_for()
- page.wait_for_function("document.querySelector('[data-pref=startMinimized]')?.getAttribute('aria-checked')==='true'")
- page.locator('nav [data-page="monitor"]').click()
- page.get_by_text('Успешных: 12',exact=True).wait_for()
- (root/'native/screens').mkdir(exist_ok=True)
- page.screenshot(path='native/screens/monitor-browser-mock.png',full_page=True)
- for width in [750,1060,1440]:
-  page.set_viewport_size({"width":width,"height":710})
-  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
- page.locator('nav [data-page="proxy"]').click()
+ page.wait_for_selector('h1:text("Главная")')
+ button('Запустить Zapret').wait_for()
+ assert button('Запустить Zapret').is_enabled()
+ assert button('Запустить службу').is_enabled()
+ assert page.locator('nav button').all_text_contents()==['Главная','Тесты','Telegram Proxy','Мониторинг','Диагностика','Конструктор','Списки','Логи','Настройки'];
+ snapshot_file('01-main-stopped.png')
+ for width in [750,950,1060,1440]: no_overflow(width)
+ page.set_viewport_size({"width":750,"height":540});snapshot_file('02-main-compact.png')
+ page.set_viewport_size({"width":1060,"height":710})
+ page.locator('#profile').select_option('general (ALT).bat')
+ page.wait_for_function("__snap.selectedProfile==='general (ALT).bat'")
+ button('Запустить Zapret').click()
+ wait_text('Zapret запущен')
+ wait_calls('profileStart',1)
+ assert page.locator('#profile').is_disabled()
+ nav('proxy')
+ button('Включить прокси').click()
+ button('Подключить Telegram').wait_for()
+ wait_calls('proxyStart',1)
+ nav('overview')
+ page.wait_for_timeout(3500)
+ snapshot_file('03-main-running.png')
+ nav('proxy')
+ page.locator('[data-act=proxyStop]').click()
+ button('Включить прокси').wait_for()
+ nav('overview')
+ page.locator('.power-button').click()
+ button('Запустить Zapret').wait_for()
+ wait_calls('profileStop',1)
+ button('Запустить службу').click()
+ page.locator('.power-button[aria-label="Остановить службу"]').wait_for()
+ wait_calls('serviceStart',1)
+ page.locator('.power-button').click()
+ page.locator('#modal').get_by_role('button',name='Отмена').click()
+ assert len([c for c in page.evaluate('__calls') if c['n']=='action' and c['a']['name']=='serviceStop'])==0
+ page.locator('.power-button').click()
+ page.locator('#modal').get_by_role('button',name='Остановить').click()
+ button('Запустить Zapret').wait_for()
+ wait_calls('serviceStop',1)
+ # An external process must never offer a stop command.
+ page.evaluate("__snap.localEngine.kind='external'")
+ nav('diagnostics')
+ button('Проверить систему').click()
+ page.wait_for_function("__calls.some(c=>c.n==='action'&&c.a.name==='refresh')")
+ nav('overview')
+ wait_text('Zapret запущен отдельно')
+ assert page.locator('.power-button').is_disabled()
+ assert not page.locator('[data-act=profileStop]').count()
+ page.evaluate("__snap.localEngine.kind='stopped'")
+ nav('diagnostics')
+ button('Проверить систему').click()
+ page.wait_for_timeout(200)
+ nav('overview')
+ button('Запустить Zapret').wait_for()
+ # Explicit start only, no silent network actions.
+ nav('proxy')
  sw=page.get_by_role('switch',name='Запускать Telegram-прокси вместе с центром')
  assert sw.get_attribute('aria-checked')=='false'
  sw.click()
  page.wait_for_function("document.querySelector('[data-pref=autoProxy]')?.getAttribute('aria-checked')==='true'")
- page.locator('nav [data-page="profiles"]').click()
- page.get_by_role('button',name='Редактировать').click()
+ wait_calls('proxyStart',1)
+ page.wait_for_timeout(3500)
+ snapshot_file('04-telegram.png')
+ nav('tests')
+ button('Проверить файлы').click()
+ wait_text('Не поддержан')
+ assert page.get_by_text('Читается',exact=True).is_visible()
+ nav('lists')
+ button('Редактировать').click()
  page.locator('#domains').fill('example.com\nexample.org')
- page.get_by_role('button',name='Сохранить',exact=True).click()
+ button('Сохранить').click()
  page.locator('#modal').get_by_role('button',name='Сохранить').click()
- page.wait_for_function("window.__calls.some(c=>c.n==='save_domains' && c.a.revision==='mock')")
- assert not errors,errors
- print('PASS: navigation, static profile verification, import preview/apply, imported history, responsive widths, Telegram opt-in, domain editing; mock bridge only')
+ page.wait_for_function("__calls.some(c=>c.n==='save_domains' && c.a.revision==='mock')")
+ nav('settings')
+ button('Посмотреть').click()
+ button('Импортировать').click()
+ page.locator('#modal').get_by_role('button',name='Импортировать').click()
+ page.wait_for_function("document.querySelector('[data-pref=startMinimized]')?.getAttribute('aria-checked')==='true'")
+ page.wait_for_timeout(3500)
+ snapshot_file('05-settings.png')
+ nav('monitor')
+ assert page.get_by_role('cell',name='12',exact=True).is_visible()
+ snapshot_file('06-monitor.png')
+ for width in [750,1060,1440]: no_overflow(width)
+ nav('journal')
+ page.locator('#journal-filter').select_option('warn')
+ wait_text('Событий пока нет.')
+ page.locator('#journal-filter').select_option('all')
+ assert page.get_by_text('Центр управления открыт',exact=True).is_visible()
+ nav('editor')
+ assert button('Открыть конструктор').is_enabled()
+ nav('overview')
+ page.locator('#tray').click()
+ page.wait_for_function("__calls.some(c=>c.n==='hide_center')")
+ page.keyboard.press('Tab')
+ assert page.evaluate("document.activeElement!==document.body")
+ assert not errors, errors
+ print(json.dumps({"result":"PASS","checks":["classic central power control and separate Telegram tab","profile selected before start","separate Windows service control with confirmation","external process disabled","proxy autostart opt-in without start","native commands through mock only","profile diagnostics","domain editing","settings import","monitor history","journal filter","750/950/1060/1440 layouts","keyboard focus"]},ensure_ascii=False))
  browser.close()

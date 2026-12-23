@@ -1,98 +1,182 @@
 'use strict';
-const q = (s,p=document) => p.querySelector(s);
-const e = x => String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const icon = (id,cl='') => '<svg aria-hidden="true" class="'+cl+'"><use href="#i-'+id+'"/></svg>';
-const btn = (act,label,kind='quiet',glyph='',disabled=false) => '<button class="'+kind+'" data-act="'+act+'"'+(disabled?' disabled':'')+'>'+(glyph?icon(glyph):'')+e(label)+'</button>';
-const titles={overview:'Обзор',profiles:'Профили',monitor:'Мониторинг',proxy:'Telegram',journal:'Журнал',settings:'Настройки'};
-const serviceNames={missing:'Не установлена',stopped:'Остановлена',running:'Работает',pending:'Переход',denied:'Нет доступа',unknown:'Неизвестно'};
-const proxyNames={missing:'Не установлен',stopped:'Остановлен',external:'Внешний процесс',running:'Работает',unknown:'Неизвестно'};
-let profileChecks=null, importPreview=null;
-let page='overview',state=null,working=false,composing=false,rev=null,timer=null,seq=0,activeRead=false;
+const q=(s,p=document)=>p.querySelector(s);
+const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const glyph=(id,cl='')=>'<svg aria-hidden="true" focusable="false" class="'+cl+'"><use href="#i-'+id+'"/></svg>';
+const btn=(act,label,kind='quiet',ico='',disabled=false)=>'<button type="button" class="'+kind+'" data-act="'+act+'"'+(disabled?' disabled':'')+'>'+(ico?glyph(ico):'')+e(label)+'</button>';
+const go=(page,label,kind='text-button',ico='next')=>'<button type="button" class="'+kind+'" data-page="'+page+'">'+e(label)+(ico?glyph(ico):'')+'</button>';
+const titles={overview:'Главная',tests:'Тесты',proxy:'Telegram Proxy',monitor:'Мониторинг',diagnostics:'Диагностика',editor:'Конструктор',lists:'Списки',journal:'Логи',settings:'Настройки'};
+const serviceNames={missing:'Не установлена',stopped:'Остановлена',running:'Работает',pending:'Переключается',denied:'Нет доступа',unknown:'Неизвестно'};
+const engineNames={stopped:'Остановлен',running:'Запущен центром',external:'Внешний процесс',unknown:'Неизвестно'};
+const proxyNames={missing:'Не установлен',stopped:'Остановлен',external:'Запущен отдельно',running:'Работает',unknown:'Неизвестно'};
+let page='overview',state=null,working=false,activeRead=false,composing=false,rev=null,profileChecks=null,importPreview=null,timer=null,seq=0,rendered='',journalFilter='all';
+const blocked=()=>working||activeRead||state?.busy;
 const call=(command,args={})=>{if(!window.__TAURI__?.core?.invoke)throw Error('Не удалось связаться с Rust. Откройте приложение, а не HTML-файл.');return window.__TAURI__.core.invoke(command,args)};
-function toast(text,err=false){q('#notice').textContent=String(text);q('#notice').className=err?'bad':'';clearTimeout(timer);timer=setTimeout(()=>q('#notice').textContent='',err?9000:3400);}
-function heading(k,h,d){return '<div class="kicker">'+e(k)+'</div><h1>'+e(h)+'</h1><p class="sub">'+e(d)+'</p>';}
-function section(t,body,end=''){return '<section class="section"><div class="section-title"><h2>'+e(t)+'</h2>'+end+'</div>'+body+'</section>';}
-function tag(t,c=''){return '<span class="pill '+c+'">'+e(t)+'</span>';}
-function row(g,t,d,p,marker,skin){return '<button class="row" data-page="'+p+'"><i class="glyph">'+icon(g)+'</i><div class="grow"><h3>'+e(t)+'</h3><small>'+e(d)+'</small></div>'+tag(marker,skin)+icon('next','arrow')+'</button>';}
-const rule=(h,d,right)=>'<div class="detail"><div class="grow"><h3>'+e(h)+'</h3><p>'+e(d)+'</p></div>'+right+'</div>';
-function toggle(n,on,label){return '<button class="switch" type="button" role="switch" aria-label="'+e(label)+'" aria-checked="'+!!on+'" data-pref="'+n+'"></button>'}
-function logs(limit){const rows=state.logs.slice(0,limit);if(!rows.length)return '<p class="empty">Событий пока нет.</p>';return rows.map(r=>'<div class="logrow"><time class="clock">'+new Date(r.at*1000).toLocaleTimeString('ru-RU',{hour12:false})+'</time><i class="logdot '+(r.level==='ok'?'ok':r.level==='warn'?'warn':'')+'"></i><span>'+e(r.text)+'</span></div>').join('');}
-function scheme(active){return '<svg class="schematic" aria-hidden="true" viewBox="0 0 165 80"><g class="muted"><path d="M2 42h24l10-17h19l10 17h19m13 0h16l10 17h24l10-17h8"/><path d="M7 68h150" stroke-dasharray="1 7"/></g><rect x="76" y="29" width="25" height="25" rx="4"/><path d="M82 42h4l2-5 4 9 2-4h3"/><g fill="'+(active?'#a5c5a6':'#b09a78')+'" stroke="none"><circle cx="26" cy="42" r="2"/><circle cx="122" cy="59" r="2"/></g></svg>'}
-function proxyControl(){
- const p=state.proxy,b=working||state.busy;
- if(p.kind==='missing')return btn('proxyInstall','Установить компонент','primary','proxy',b);
- if(p.kind==='stopped')return btn('proxyStart','Включить прокси','primary','play',b);
- if(p.kind==='running')return btn('proxyStop','Остановить','quiet','stop',b);
- return '';
+function toast(text,err=false){q('#notice').textContent=String(text);q('#notice').className=err?'bad':'ok';clearTimeout(timer);timer=setTimeout(()=>q('#notice').textContent='',err?11000:3400);}
+const heading=(h,d)=>'<div class="page-heading"><h1>'+e(h)+'</h1><p>'+e(d)+'</p></div>';
+const status=(text,kind='neutral')=>'<span class="state-label '+kind+'"><i></i>'+e(text)+'</span>';
+const tone=k=>['running','external'].includes(k)?'good':['missing','pending','denied','unknown'].includes(k)?'warn':'neutral';
+const panel=(label,content,right='')=>'<section class="pane"><div class="pane-heading"><h2>'+e(label)+'</h2>'+right+'</div>'+content+'</section>';
+const line=(head,desc,right='')=>'<div class="setting-row"><div class="grow"><h3>'+e(head)+'</h3>'+(desc?'<p>'+e(desc)+'</p>':'')+'</div><div class="row-control">'+right+'</div></div>';
+const toggle=(n,on,label)=>'<button type="button" class="switch" role="switch" aria-label="'+e(label)+'" aria-checked="'+!!on+'" data-pref="'+n+'"'+(blocked()?' disabled':'')+'><span class="track"><span></span></span></button>';
+const when=(t,ms=false)=>t?new Date(ms?t:t*1000).toLocaleString('ru-RU'):'—';
+const txt=(k,labels)=>labels[k]||'Неизвестно';
+function serviceStatus(s){return status(txt(s.kind,serviceNames),tone(s.kind))}
+function proxyStatus(p){return status(txt(p.kind,proxyNames),tone(p.kind))}
+function controls(){
+ const s=state.service,e=state.localEngine,k=state.package;
+ const ready=!!k.engine&&!!state.selectedProfile&&k.profiles.includes(state.selectedProfile);
+ if(e.kind==='running')return {title:'Zapret запущен',desc:'Локальный профиль · '+(e.profile||'запущен этим центром'),act:'profileStop',label:'Остановить',ico:'stop',live:true};
+ if(s.kind==='running')return {title:'Zapret запущен',desc:'Работает установленная служба Windows.',act:'serviceStop',label:'Остановить службу',ico:'stop',live:true};
+ if(e.kind==='external')return {title:'Zapret запущен отдельно',desc:'Центр видит процесс другого приложения и не останавливает его.',act:'',label:'Внешний процесс',ico:'power',live:true};
+ if(s.kind==='pending'||s.kind==='unknown'||s.kind==='denied'||e.kind==='unknown')return {title:'Состояние не определено',desc:'Проверьте службу и права доступа в диагностике.',act:'refresh',label:'Обновить состояние',ico:'refresh',live:false,issue:true};
+ if(ready)return {title:'Zapret остановлен',desc:'Выберите профиль и запустите движок напрямую.',act:'profileStart',label:'Запустить Zapret',ico:'power',live:false};
+ if(s.kind==='stopped')return {title:'Zapret остановлен',desc:'Установленная служба готова к запуску.',act:'serviceStart',label:'Запустить службу',ico:'power',live:false};
+ return {title:'Выберите пакет Zapret',desc:'Укажите папку существующей установки и выберите профиль.',act:'choosePackage',label:'Выбрать папку',ico:'folder',live:false,issue:true};
+}
+function primaryControl(){
+ const c=controls(),s=state.service,engine=state.localEngine,k=state.package;
+ const idle=engine.kind==='stopped'&&['missing','stopped'].includes(s.kind), has=k.profiles.length>0;
+ return '<section class="control-pane"><div class="control-main"><div class="power-emblem '+(c.live?'live':c.issue?'issue':'')+'">'+glyph('power')+'</div><div class="grow control-title"><div class="caption">Основной движок</div><h2>'+e(c.title)+'</h2><p>'+e(c.desc)+'</p></div>'+btn(c.act,c.label,c.live?'stop-action':'primary',c.ico,blocked()||!c.act)+'</div>'+
+ '<div class="control-meta"><div class="grow"><label for="profile">Профиль локального запуска</label>'+(has?'<select id="profile"'+(!idle||blocked()?' disabled':'')+'>'+k.profiles.map(n=>'<option '+(state.selectedProfile===n?'selected':'')+'>'+e(n)+'</option>').join('')+'</select>':'<p class="muted">Пакет не выбран</p>')+'</div>'+go('diagnostics','Профили и файлы','text-button')+'</div>'+
+ '<div class="service-strip"><div class="grow"><span class="service-title">'+glyph('engine')+'Служба Windows</span>'+serviceStatus(s)+'</div>'+
+ (s.kind==='stopped'&&engine.kind==='stopped'&&c.act!=='serviceStart'?btn('serviceStart','Запустить службу','quiet','play',blocked()):s.kind==='running'?go('diagnostics','Подробнее','text-button'):s.kind==='missing'?go('diagnostics','Настроить','text-button'):'')+'</div></section>';
+}
+function proxyActions(p,large=false){
+ const b=blocked();
+ if(p.kind==='missing')return btn('proxyInstall','Установить прокси',large?'primary':'quiet','download',b);
+ if(p.kind==='stopped')return btn('proxyStart','Включить прокси',large?'primary':'quiet','power',b);
+ if(p.kind==='running')return btn('telegram','Подключить Telegram',large?'primary':'quiet','link',b)+btn('proxyStop','Остановить','stop-action','stop',b);
+ if(p.kind==='external')return btn('telegram','Подключить Telegram',large?'primary':'quiet','link',b);
+ return btn('refresh','Обновить','quiet','refresh',b);
+}
+function logRows(limit,filter='all'){
+ const rows=(state.logs||[]).filter(r=>filter==='all'||(filter==='warn'?['warn','error'].includes(r.level):r.level===filter)).slice(0,limit);
+ if(!rows.length)return '<p class="empty">Событий пока нет.</p>';
+ return '<ul class="log-list">'+rows.map(r=>'<li><time>'+new Date(r.at*1000).toLocaleTimeString('ru-RU',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'})+'</time><span class="log-level '+e(['ok','warn','error'].includes(r.level)?r.level:'info')+'">'+glyph(r.level==='ok'?'check':r.level==='warn'||r.level==='error'?'alert':'dot')+'</span><span>'+e(r.text)+'</span></li>').join('')+'</ul>';
 }
 function overview(){
- const s=state.service,p=state.proxy,k=state.package;
- const serviceAction=s.kind==='running'?btn('serviceStop','Остановить службу','quiet','stop',working):s.kind==='stopped'?btn('serviceStart','Запустить службу','primary','play',working):'<button class="quiet" data-page="profiles">'+icon('profiles')+'Открыть профили</button>';
- return heading('РАБОЧАЯ ОБЛАСТЬ','Обзор','Служба Windows, локальный пакет и прокси на одном экране.')+
- '<div class="hero"><div><p class="eyebrow">Служба Zapret</p><h2>'+e(serviceNames[s.kind])+'</h2><p>'+e(s.detail)+'</p><div class="actions">'+serviceAction+'</div></div>'+scheme(s.kind==='running')+'</div>'+
- section('Компоненты','<div class="table">'+row('engine','Пакет Zapret',k.engine||'Движок и профили конфигурации','profiles',k.engine?'Найден':'Не выбран',k.engine?'good':'')+row('proxy','Telegram Proxy',p.detail,'proxy',proxyNames[p.kind],p.kind==='running'?'good':'')+row('profiles','Профили запуска',k.path||'Локальные файлы пакета','profiles',String(k.profiles.length))+'</div>')+
- section('Последние события',logs(3),'<button class="ghost" data-page="journal">Весь журнал '+icon('next')+'</button>');
+ const c=controls(),s=state.service,k=state.package,l=state.localEngine;
+ const idle=l.kind==='stopped'&&['missing','stopped'].includes(s.kind), has=k.profiles.length>0;
+ const stop=l.kind==='running'?btn('profileStop','Остановить','stop-action','stop',blocked()):s.kind==='running'?btn('serviceStop','Остановить','stop-action','stop',blocked()):'';
+ return '<div class="classic-toolbar">'+heading('Главная',k.path||'Папка пакета не выбрана')+'<div class="action-group">'+go('diagnostics','Диагностика прав','quiet','')+btn('choosePackage','Папка','quiet','folder',blocked())+'</div></div>'+
+ '<section class="classic-home"><div class="home-power-zone"><div class="home-quick-actions">'+go('diagnostics','Проверить','quiet','check')+btn('release','Релиз','quiet','download')+'</div><div class="power-stage"><span class="caption">Управление Zapret</span><button type="button" class="power-button '+(c.live?'online':c.issue?'issue':'')+'" data-act="'+e(c.act)+'" aria-label="'+e(c.label)+'" title="'+e(c.label)+'"'+(blocked()||!c.act?' disabled':'')+'><span class="power-core">'+glyph('power')+'</span></button><strong>'+e(c.label)+'</strong></div></div>'+
+ '<div class="home-bottom"><section class="home-config"><div class="home-mini-title">Подключение</div><div class="home-live-status">'+status(c.live?'Запущено':c.issue?'Требует внимания':'Отключено',c.live?'good':c.issue?'warn':'neutral')+'</div><p class="home-note">'+e(c.desc)+'</p><label for="profile">Конфиг</label>'+(has?'<select id="profile"'+(!idle||blocked()?' disabled':'')+'>'+k.profiles.map(n=>'<option '+(state.selectedProfile===n?'selected':'')+'>'+e(n)+'</option>').join('')+'</select>':'<p class="muted">Пакет не выбран</p>')+
+ '<dl class="config-metrics"><div><dt>Лучший</dt><dd>'+e(state.legacyBestProfile||'Нет тестов')+'</dd></div><div><dt>Служба</dt><dd>'+serviceStatus(s)+'</dd></div><div><dt>Движок</dt><dd>'+e(k.engine||'Не найден')+'</dd></div></dl><div class="action-group left">'+stop+(c.live?'':s.kind==='stopped'&&c.act!=='serviceStart'?btn('serviceStart','Запустить службу','quiet','play',blocked()):'')+(c.live&&c.act?legacyAction('Перезапуск в классике','quiet'):go('diagnostics','Управление службой','text-button'))+'</div></section>'+
+ '<section class="home-center-stack"><div class="power-state"><div class="caption">Состояние Zapret</div><h2>'+e(c.title)+'</h2><p>'+e(c.desc)+'</p></div><div class="home-service-mini"><div>'+glyph('proxy')+'<div class="grow"><strong>Telegram Proxy</strong><span>'+proxyStatus(state.proxy)+'</span></div>'+go('proxy','Открыть','text-button')+'</div><div>'+glyph('diag')+'<div class="grow"><strong>Мониторинг</strong><span>'+e(when(state.monitor?.checkedAt))+'</span></div>'+go('monitor','Открыть','text-button')+'</div></div></section>'+
+ '<section class="home-logs"><div class="pane-heading"><h2>Быстрые логи</h2>'+go('journal','Все')+'</div>'+logRows(4)+'</section></div></section>';
 }
-function proxyPage(){const p=state.proxy,b=working||state.busy;return heading('КОМПОНЕНТ','Telegram Proxy','Локальный TG WS Proxy для Telegram Desktop. Системный прокси не меняется.')+
- '<div class="hero"><div><p class="eyebrow">Flowseal / TG WS Proxy</p><h2>'+e(proxyNames[p.kind])+'</h2><p>'+e(p.detail)+'</p><div class="actions">'+proxyControl()+((p.kind==='running'||p.kind==='external')?btn('telegram','Подключить Telegram','quiet','link',b):'')+'</div></div>'+icon('proxy','schematic')+'</div>'+
- section('Запуск',rule('Запускать вместе с центром','При следующем открытии центра запустить уже установленный прокси. Второй экземпляр не создаётся.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси вместе с центром'))+
- rule('При выходе','Центр останавливает только свой процесс. При сворачивании в трей он продолжает работать.',''))+
- section('Установка и версия',rule('Официальная сборка',p.version?'Установлена версия '+p.version:'Windows x64 · файл проверяется по SHA-256',btn('proxyRelease','Релизы','quiet','link'))+
- (p.installed?rule('Обновить компонент','Только по запросу и при остановленном прокси.',btn('proxyInstall','Обновить','quiet','refresh',p.kind!=='stopped'||b)):''));}
-function profiles(){const p=state.package,live=state.localEngine;const label=live.kind==='running'?'Запущен этим центром':live.kind==='external'?'Запущен отдельно':live.kind==='unknown'?'Неизвестно':'Остановлен';
- const checks=p.checks.map(c=>rule(c.name,c.note,tag(c.ok?'Готово':'Не найдено',c.ok?'good':'warn'))).join('');
- return heading('ЛОКАЛЬНЫЙ ПАКЕТ','Профили','Проверка состава пакета и пользовательского списка. Открытие страницы ничего не запускает.')+
- '<div class="detail"><div class="grow"><h3>Папка пакета</h3><p class="code">'+e(p.path||'Папка пока не выбрана')+'</p></div>'+btn('choosePackage',p.path?'Изменить':'Выбрать папку','quiet','folder')+'</div>'+
- section('Состав пакета',checks||'<p class="empty">Выберите папку с service.bat и профилями general*.bat.</p>')+
- section('Локальный запуск',p.profiles.length?'<div class="detail"><div class="grow"><h3>'+e(label)+'</h3><p>'+e(live.profile||'Запуск напрямую, без изменения службы Windows.')+'</p></div>'+(live.kind==='running'?btn('profileStop','Остановить','quiet','stop'):btn('profileStart','Запустить','primary','play',live.kind!=='stopped'||!p.engine||!['missing','stopped'].includes(state.service.kind)))+'</div><label class="picker">Профиль<select id="profile">'+p.profiles.map(n=>'<option '+(state.selectedProfile===n?'selected':'')+'>'+e(n)+'</option>').join('')+'</select></label>':'<p class="empty">Профили пока не обнаружены.</p>')+
- section('Пользовательские домены','<div class="detail"><div class="grow"><h3>list-general-user.txt</h3><p>Перед записью сохраняется резервная копия.</p></div>'+btn('readList','Редактировать','quiet','log',!p.path)+'</div><div class="entry" hidden><label for="domains" class="help">Один домен на строку. Комментарии начинаются с #.</label><textarea id="domains" spellcheck="false"></textarea><div class="actions">'+btn('saveList','Сохранить','primary')+btn('cancelList','Отмена','quiet')+'</div></div>')+
- section('Совместимость профилей',rule('Проверить файлы','Статическая проверка загрузчиком Rust. Движок не запускается, доступность сети не проверяется.',btn('checkProfiles','Проверить','quiet','check',!p.path))+(!profileChecks?'':profileChecks.map(x=>rule(x.name,x.detail,tag(x.ok?'Читается':'Не поддержан',x.ok?'good':'warn'))).join('')))+
- section('Расширенное управление',rule('Классический центр','Установка службы, конструктор и сетевые испытания стратегий пока доступны только здесь.',state.classic?btn('classic','Открыть','quiet','link'):btn('chooseClassic','Указать EXE','quiet','folder')));
+function legacyAction(label='Открыть классическую версию',kind='quiet'){
+ return state.classic?btn('classic',label,kind,'link',blocked()):btn('chooseClassic','Указать классический EXE',kind,'folder',blocked());
 }
-function settings(){return heading('ПРИЛОЖЕНИЕ','Настройки','Параметры этой версии хранятся отдельно от классического центра.')+
- section('Поведение',rule('Запускать центр в трее','После запуска окно скрыто, значок доступен в области уведомлений.',toggle('startMinimized',state.startMinimized,'Запускать центр в трее'))+rule('Сворачивать в трей при закрытии','Чтобы полностью завершить центр, выберите «Выйти» в меню значка.',toggle('closeToTray',state.closeToTray,'Сворачивать в трей при закрытии'))+rule('Telegram-прокси при запуске','Не добавляет центр в автозагрузку Windows.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси при открытии центра')))+
- section('Совместимость',rule('Классический Zapret Control Center',state.classic?'Обнаружена установленная версия. Можно импортировать выбранный профиль и историю предыдущих проверок. Классические файлы не изменяются.':'Укажите установленную версию для расширенных функций.',btn('chooseClassic',state.classic?'Изменить':'Указать EXE','quiet','folder'))+
- (state.classic?rule('Расширенные функции','Служба, тесты стратегий, конструктор, обновление пакета и резервные копии.',btn('classic','Открыть','quiet','link')):''))+
- section('Импорт настроек',rule('Классический профиль','Перенос выбранной стратегии, состояния запуска окна и истории тестов. Автозапуск прокси и движка не импортируются.',btn('previewImport','Посмотреть','quiet','log'))+(importPreview?'<div class="import-preview"><p class="code">'+e(importPreview.fileName)+'</p>'+rule('Выбранный профиль',importPreview.selectedProfile||'Не указан','')+rule('История тестов',String(importPreview.history.length),'')+rule('Запускать в трее',importPreview.startMinimized?'Да':'Нет','')+'<div class="actions">'+btn('applyImport','Импортировать','primary')+btn('cancelImport','Отмена','quiet')+'</div></div>':''))+
- section('О приложении',rule('Zapret Control Center','Rust · Windows WebView2 · 0.4.0-alpha.2',btn('release','GitHub','quiet','link'))+rule('Завершить центр','Запущенные этим центром процессы будут остановлены.',btn('quit','Выйти','quiet','stop')));}
-const engineNames={stopped:'Остановлен',running:'Запущен этим центром',external:'Внешний процесс',unknown:'Неизвестно'};
-function when(t,ms=false){return t?new Date(ms?t:t*1000).toLocaleString('ru-RU'):'—';}
+function proxyPage(){
+ const p=state.proxy;
+ return '<div class="classic-toolbar">'+heading('Telegram Proxy','Локальный TG WS Proxy для Telegram Desktop')+btn('proxyRelease','Официальный проект','quiet','link')+'</div>'+
+ '<div class="tgws-layout"><section class="tgws-hero"><div class="tgws-symbol">'+glyph('proxy')+'</div><span class="caption">TG WS PROXY · FLOWSEAL</span><h2>'+e(txt(p.kind,proxyNames))+'</h2><p>'+e(p.detail)+'</p><div class="action-group center">'+proxyActions(p,true)+'</div><div class="tgws-meta"><div><span>Источник</span><b>Flowseal / GitHub</b></div><div><span>Версия</span><b>'+e(p.version||'—')+'</b></div><div><span>Платформа</span><b>Windows x64</b></div></div>'+
+ '<div class="tgws-update">'+line('Обновление компонента','Установка по официальному релизу с проверкой SHA-256.',p.installed?btn('proxyInstall','Обновить','quiet','refresh',blocked()||p.kind!=='stopped'):btn('proxyRelease','Релизы','quiet','link'))+'</div></section>'+
+ '<div class="tgws-info">'+panel('Telegram за три шага','<ol class="tgws-steps"><li><span>1</span><div><h3>Скачай и запусти</h3><p>Компонент появляется в системном трее.</p></div></li><li><span>2</span><div><h3>Открой Telegram</h3><p>Нажми «Подключить Telegram» после запуска.</p></div></li><li><span>3</span><div><h3>Подтверди подключение</h3><p>Telegram предложит локальный адрес прокси.</p></div></li></ol>')+panel('Отдельно от Zapret',line('Локальный прокси','Не меняет системный прокси или VPN. Центр управляет только своим процессом.'))+'</div></div>'+
+ panel('Запуск',line('Запускать вместе с центром','При открытии центра запускается уже установленный компонент. Windows Startup не меняется.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси вместе с центром'))+line('При выходе','Останавливает только свой прокси, в трее он продолжит работать.'));
+}
+function tests(){
+ const k=state.package,checked=profileChecks||[],history=state.legacyHistory||[];
+ return '<div class="classic-toolbar">'+heading('Тесты','Проверка конфигураций и архив результатов')+btn('checkProfiles','Проверить файлы','primary','check',blocked()||!k.path)+'</div>'+
+ panel('Подбор лучшего general-конфига',line('Проверка совместимости','Нативный загрузчик проверяет формат файла без запуска и сетевых запросов.',status(profileChecks?'Проверка завершена':'Не запускалась',profileChecks?'good':'neutral'))+line('Сетевые тесты','Полный подбор стратегии пока выполняется в классическом центре.',legacyAction('Открыть сетевые тесты'))) +
+ panel('Результаты проверки файлов',profileChecks?checked.map(x=>line(x.name,x.detail,status(x.ok?'Читается':'Не поддержан',x.ok?'good':'warn'))).join(''):'<p class="empty">Нажмите «Проверить файлы».</p>')+
+ panel('Архив результатов сетевых тестов',history.length?history.map(h=>line(h.config,when(h.checkedAt,true),'<strong>Успешных: '+e(h.ok)+'</strong>')).join(''):'<p class="empty">Импортируйте историю в настройках.</p>',go('settings','Импорт'));
+}
+function diagnostics(){
+ const k=state.package,s=state.service,l=state.localEngine;
+ return '<div class="classic-toolbar">'+heading('Диагностика','Проверка локальных файлов, движка и службы Windows')+btn('refresh','Проверить систему','primary','refresh',blocked())+'</div>'+
+ '<p class="context-note">Проверяются только локальные компоненты. DNS, сетевые маршруты и служба не изменяются проверкой.</p>'+
+ panel('Папка и файлы',line('Папка установки',k.path||'Выберите существующий пакет.',btn('choosePackage',k.path?'Изменить':'Выбрать папку','quiet','folder',blocked()))+k.checks.map(c=>line(c.name,c.note,status(c.ok?'Готово':'Не найдено',c.ok?'good':'warn'))).join(''))+
+ panel('Служба Windows',line('Состояние службы',s.detail,serviceStatus(s))+(s.kind==='stopped'?line('Запуск службы','Используется установленная конфигурация.',btn('serviceStart','Запустить','quiet','play',blocked()||l.kind!=='stopped')):s.kind==='running'?line('Работающая служба','Остановка требует подтверждения.',btn('serviceStop','Остановить','stop-action','stop',blocked())):'')+line('Установка и настройка службы','Пока в классическом центре.',legacyAction('Открыть')))+
+ panel('Локальный профиль',line('Локальный движок',l.profile||txt(l.kind,engineNames),status(txt(l.kind,engineNames),tone(l.kind)))+line('Совместимость файлов','Проверить поддерживаемые профили в разделе «Тесты».',go('tests','Тесты','quiet'))+line('Права доступа','Если в системе недостаточно прав, центр покажет ошибку, а не будет повышать права молча.',''));
+}
+function editorPage(){
+ return '<div class="classic-toolbar">'+heading('Конструктор','Создание собственной стратегии из существующего профиля')+'</div>'+
+ panel('Редактор стратегий',line('Выбранный конфиг',state.selectedProfile||'Профиль не выбран',go('overview','Выбрать на главной'))+line('В Rust пока не перенесён','Полноценный конструктор и запись новых BAT доступны в установленном классическом центре. Эта версия не имитирует сохранение стратегии.',legacyAction('Открыть конструктор')))+
+ panel('Проверка совместимости','<p class="empty">Готовую стратегию можно проверить через нативную проверку файлов.</p>',go('tests','Тесты'));
+}
+function listsPage(){
+ const k=state.package;
+ return '<div class="classic-toolbar">'+heading('Списки','list-general-user.txt')+btn('readList','Обновить','quiet','refresh',blocked()||!k.path)+'</div>'+
+ panel('Пользовательские домены',line('Файл списка','Изменения записываются с резервной копией и проверкой конфликтов.',btn('readList','Редактировать','quiet','log',blocked()||!k.path))+
+ '<div class="entry" hidden><label for="domains">Один домен на строку. Комментарии начинаются с #.</label><textarea id="domains" spellcheck="false"></textarea><div class="action-group">'+btn('saveList','Сохранить','primary')+btn('cancelList','Отмена','quiet')+'</div></div>')+
+ (!k.path?panel('Пакет не выбран','<p class="empty">Выберите установленный пакет Zapret.</p>',go('diagnostics','Выбрать папку')):'');
+}
 function monitorPage(){
- const m=state.monitor, rows=state.transitions||[], history=state.legacyHistory||[];
- return heading('ДИАГНОСТИКА','Мониторинг','Наблюдает состояние Windows и процессов, также в трее. Не отправляет сетевой трафик.')+
- section('Локальное состояние',rule('Служба Windows',state.service.detail,tag(serviceNames[state.service.kind],state.service.kind==='running'?'good':''))+rule('Локальный движок',state.localEngine.profile||'Состояние процесса',tag(engineNames[state.localEngine.kind],state.localEngine.kind==='running'?'good':''))+rule('Telegram Proxy',state.proxy.detail,tag(proxyNames[state.proxy.kind],state.proxy.kind==='running'?'good':''))+rule('Последняя проверка',when(m?.checkedAt),tag('Только локально')))+
- section('Изменения с момента запуска',rows.length?rows.map(r=>rule(when(r.checkedAt),'Служба: '+serviceNames[r.service]+' · Профиль: '+engineNames[r.engine]+' · Прокси: '+proxyNames[r.proxy],'')).join(''):'<p class="empty">Событий пока нет.</p>')+
- section('История классических тестов',history.length?'<p class="help">Архив результатов, не подтверждение текущей доступности сети. Лучший в старых тестах: '+e(state.legacyBestProfile||'Не выбран')+'</p>'+history.map(h=>rule(h.config,when(h.checkedAt,true),tag('Успешных: '+h.ok))).join(''):'<p class="empty">Импортируйте историю в настройках. Сетевые тесты ещё не перенесены в Rust.</p>');
+ const m=state.monitor,rows=state.transitions||[],history=state.legacyHistory||[];
+ return '<div class="classic-toolbar">'+heading('Мониторинг','Наблюдение за локальными процессами. Это не проверка доступности сайтов.')+btn('refresh','Проверить сейчас','primary','refresh',blocked())+'</div>'+panel('Фоновый мониторинг',line('Локальный опрос','Работает в том числе в трее. Сетевой монитор и умное автопереключение пока в классическом центре.',legacyAction('Открыть')))+
+ '<section class="monitor-strip"><div><span>Служба Windows</span>'+serviceStatus(state.service)+'</div><div><span>Локальный движок</span>'+status(txt(state.localEngine.kind,engineNames),tone(state.localEngine.kind))+'</div><div><span>Telegram</span>'+proxyStatus(state.proxy)+'</div><div><span>Последняя проверка</span><strong>'+e(when(m?.checkedAt))+'</strong></div></section>'+
+ panel('Изменения с момента запуска',rows.length?'<div class="data-table"><table><thead><tr><th>Время</th><th>Служба</th><th>Движок</th><th>Telegram</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+e(when(r.checkedAt))+'</td><td>'+status(txt(r.service,serviceNames),tone(r.service))+'</td><td>'+status(txt(r.engine,engineNames),tone(r.engine))+'</td><td>'+status(txt(r.proxy,proxyNames),tone(r.proxy))+'</td></tr>').join('')+'</tbody></table></div>':'<p class="empty">Событий пока нет.</p>')+
+ panel('История классических тестов',history.length?'<p class="panel-note">Архив результатов, не подтверждение текущей доступности сети. Лучший в старых тестах: <strong>'+e(state.legacyBestProfile||'Не выбран')+'</strong></p><div class="data-table"><table><thead><tr><th>Профиль</th><th>Проверено</th><th>Успешных</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+e(h.config)+'</td><td>'+e(when(h.checkedAt,true))+'</td><td>'+e(h.ok)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="empty">История пока не импортирована. Сетевые тесты ещё не перенесены в Rust.</p>',go('settings','Импорт'));
 }
-function render(){
+function journal(){return heading('Логи','Последние 160 событий центра. Секреты Telegram и ссылки подключения не записываются.')+panel('События',logRows(160,journalFilter),'<label class="inline-label" for="journal-filter">Показать</label><select id="journal-filter"><option value="all"'+(journalFilter==='all'?' selected':'')+'>Все</option><option value="warn"'+(journalFilter==='warn'?' selected':'')+'>Ошибки и предупреждения</option><option value="ok"'+(journalFilter==='ok'?' selected':'')+'>Успешные</option></select>');}
+function settings(){
+ const s=state.service;
+ return heading('Настройки','Параметры Rust-версии хранятся отдельно от классического центра.')+
+ '<div class="settings-grid">'+
+ panel('Автоматизация',line('Telegram-прокси при запуске','Не добавляет центр в автозагрузку Windows.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси при открытии центра'))+line('Автозапуск Zapret и Windows','Эти параметры ещё доступны только в классической версии.',legacyAction('Открыть')))+
+ panel('Внешний вид',line('Тема','Обновлённая тёмная тема; расширенный выбор тем пока в классическом центре.',legacyAction('Темы')))+
+ panel('Игровой фильтр',line('Настройка TCP / UDP','Настраивается в классической версии; Rust использует установленный профиль.',legacyAction('Открыть')))+
+ panel('Приложение',line('Версия','Rust · Windows WebView2 · 0.4.0-alpha.3 preview')+line('Обновления','Встроенный Rust-апдейтер пока не перенесён.',btn('release','Релизы GitHub','quiet','link')))+
+ panel('Ресурсы и память',line('Свернуть в трей','Не завершает запущенные центром компоненты.',btn('tray','В трей','quiet','',blocked())))+
+ panel('Поведение',line('Запускать свёрнутым в трей','При открытии окно скрыто, значок доступен в области уведомлений.',toggle('startMinimized',state.startMinimized,'Запускать центр в трее'))+line('Сворачивать в трей при закрытии','Чтобы полностью завершить центр, выберите «Выйти».',toggle('closeToTray',state.closeToTray,'Сворачивать в трей при закрытии'))+line('Завершить центр','Запущенные этим центром процессы будут остановлены, внешние останутся.',btn('quit','Выйти','quiet','stop',blocked())))+
+ panel('Служба Windows',line('Состояние службы',s.detail,serviceStatus(s))+line('Установка / удаление','Доступны в классической версии.',legacyAction('Настроить')))+
+ panel('Импорт настроек',line('Классический профиль','Перенос выбранной стратегии, состояния запуска окна и истории тестов. Сетевой автозапуск не переносится.',btn('previewImport','Посмотреть','quiet','log',blocked()))+(importPreview?'<div class="import-preview"><p class="code">'+e(importPreview.fileName)+'</p>'+line('Выбранный профиль',importPreview.selectedProfile||'Не указан')+line('История тестов',String(importPreview.history.length))+line('Запускать в трее',importPreview.startMinimized?'Да':'Нет')+'<div class="action-group">'+btn('applyImport','Импортировать','primary')+btn('cancelImport','Отмена','quiet')+'</div></div>':''))+
+ panel('Совместимость',line('Классический центр',state.classic?'Обнаружена установленная версия.':'Укажите установленную версию для расширенных функций.',btn('chooseClassic',state.classic?'Изменить':'Указать EXE','quiet','folder',blocked())))+
+ '</div>';
+}
+const pages={overview,tests,proxy:proxyPage,monitor:monitorPage,diagnostics,editor:editorPage,lists:listsPage,journal,settings};
+function render(force=false){
  if(!state)return;
- q('#crumb').textContent=titles[page];document.querySelectorAll('nav [data-page]').forEach(n=>{if(n.dataset.page===page)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current')});
- const warn=[state.warning,state.isolated?'Изолированный просмотр: реальные процессы и сеть не изменяются.':''].filter(Boolean).join(' ');
+ document.querySelectorAll('nav [data-page]').forEach(n=>{if(n.dataset.page===page)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');n.disabled=working||activeRead;});
+ const warn=[state.warning,state.isolated?'Тестовый режим: реальные процессы и сеть не изменяются.':''].filter(Boolean).join(' ');
  if(q('#live').textContent!==warn)q('#live').textContent=warn;
- if(composing&&page==='profiles')return;
- const prev=document.activeElement,k=prev?.dataset?.act??prev?.dataset?.pref;
- if(prev?.tagName==='SELECT'&&!working)return;
- const el=q('#view');el.innerHTML=({overview,profiles,monitor:monitorPage,proxy:proxyPage,settings,journal:()=>heading('ДИАГНОСТИКА','Журнал','Последние 160 событий центра. Ключи Telegram и ссылки подключения не записываются.')+section('События',logs(160))}[page])();
- if(k){const n=[...el.querySelectorAll('[data-act],[data-pref]')].find(x=>(x.dataset.act??x.dataset.pref)===k);if(n)n.focus({preventScroll:true});}
+ q('#tray').disabled=blocked(); q('#miniStatus').textContent=controls().live?'Запущено':'Отключено'; q('#view').setAttribute('aria-busy',String(working||activeRead));
+ q('#activity').textContent=working||activeRead?'Выполняется операция…':'';
+ if(composing&&page==='lists')return;
+ const prev=document.activeElement,key=prev?.dataset?.act??prev?.dataset?.pref,selectId=prev?.tagName==='SELECT'?prev.id:null;
+ if(selectId==='profile'&&!force&&!working)return;
+ const html=pages[page]();
+ if(!force&&rendered===html)return;
+ rendered=html;q('#view').innerHTML=html;
+ // Preserve keyboard focus without moving the scroll when a live state updates.
+ if(selectId){q('#'+selectId)?.focus({preventScroll:true});}
+ else if(key){const n=[...q('#view').querySelectorAll('[data-act],[data-pref]')].find(x=>(x.dataset.act??x.dataset.pref)===key);if(n&&!n.disabled)n.focus({preventScroll:true});}
 }
-async function refresh(){const id=++seq;try{const next=await call('snapshot');if(id!==seq)return;state=next;render();}catch(err){if(!state)q('#live').textContent=String(err);else toast(err,true);}}
-function confirmBox(title,body,ok){const d=q('#modal');q('#modal-title').textContent=title;q('#modal-body').textContent=body;q('#modal-ok').textContent=ok;return new Promise(resolve=>{d.addEventListener('close',()=>resolve(d.returnValue==='ok'),{once:true});d.returnValue='cancel';d.showModal();});}
+async function refresh(force=false){const id=++seq;try{const next=await call('snapshot');if(id!==seq)return;state=next;render(force);}catch(err){if(!state)q('#live').textContent=String(err);else toast(err,true);}}
+function confirmBox(title,body,ok){const d=q('#modal');if(d.open)return Promise.resolve(false);q('#modal-title').textContent=title;q('#modal-body').textContent=body;q('#modal-ok').textContent=ok;return new Promise(resolve=>{d.addEventListener('close',()=>resolve(d.returnValue==='ok'),{once:true});d.returnValue='cancel';d.showModal();});}
+function begin(){working=true;render(true);}
+async function end(){working=false;await refresh(true);}
 async function action(n){
- if(working||activeRead)return;
- if(n==='cancelImport'){importPreview=null;render();return;}
- if(n==='previewImport'||n==='checkProfiles'){working=true;try{if(n==='previewImport'){importPreview=await call('preview_import');if(!importPreview)toast('Классические настройки не найдены',true);}else{profileChecks=await call('check_profiles');toast('Проверка файлов завершена');}}catch(x){toast(x,true)}finally{working=false;await refresh();}return;}
- if(n==='applyImport'){if(!importPreview||!await confirmBox('Импортировать настройки?','Текущие параметры Rust сохранятся в резервной копии. Старый центр и автоматизация не изменятся.','Импортировать'))return;working=true;try{await call('apply_import',{revision:importPreview.revision});importPreview=null;toast('Импорт завершён');}catch(x){toast(x,true)}finally{working=false;await refresh();}return;}
- if(n==='cancelList'){composing=false;rev=null;render();return;}
- if(n==='readList'){activeRead=true;try{const d=await call('read_domains');composing=true;rev=d.revision;const area=q('.entry');if(area){area.hidden=false;q('#domains').value=d.text;q('#domains').focus();}}catch(x){toast(x,true)}finally{activeRead=false;}return;}
- const asks={quit:['Завершить центр?','Центр остановит только собственные процессы и выйдет. Системная служба и внешние процессы останутся как есть.','Выйти'],proxyInstall:['Установить компонент?','Скачать официальный исполняемый файл Flowseal и проверить SHA-256. Установка сама по себе не запускает прокси.','Установить'],profileStart:['Запустить локальный профиль?','Запустится движок из выбранного пакета. Служба Windows и профиль в ней не изменятся.','Запустить'],serviceStop:['Остановить службу?','Это прервёт работу службы zapret до следующего запуска.','Остановить'],saveList:['Сохранить список?','Старые строки будут сохранены в резервной копии.','Сохранить']};
- if(asks[n]&&!await confirmBox(...asks[n]))return;working=true;
- try{if(n==='quit'){await call('quit_center');return;}const msg=n==='saveList'?await call('save_domains',{text:q('#domains').value,revision:rev}):await call('action',{name:n});if(n==='saveList'){composing=false;rev=null;}if(n==='choosePackage'||n==='refresh')profileChecks=null;toast(msg);}catch(x){toast(String(x),true);}finally{working=false;await refresh();}
+ if(!state||blocked())return;
+ if(n==='cancelImport'){importPreview=null;render(true);return;}
+ if(n==='cancelList'){composing=false;rev=null;render(true);return;}
+ if(n==='readList'){if(composing&&!await confirmBox('Обновить список?','Несохранённые изменения будут отброшены.','Обновить'))return;composing=false;activeRead=true;render(true);try{const d=await call('read_domains');composing=true;rev=d.revision;const area=q('.entry');if(area){area.hidden=false;q('#domains').value=d.text;q('#domains').focus();}}catch(x){toast(x,true)}finally{activeRead=false;render();}return;}
+ if(n==='previewImport'||n==='checkProfiles'){begin();try{if(n==='previewImport'){importPreview=await call('preview_import');if(!importPreview)toast('Классические настройки не найдены',true);}else{profileChecks=await call('check_profiles');toast('Проверка файлов завершена');}}catch(x){toast(x,true)}finally{await end();}return;}
+ if(n==='applyImport'){if(!importPreview||!await confirmBox('Импортировать настройки?','Текущие параметры Rust сохранятся в резервной копии. Старый центр и автоматизация не изменятся.','Импортировать'))return;begin();try{await call('apply_import',{revision:importPreview.revision});importPreview=null;toast('Импорт завершён');}catch(x){toast(x,true)}finally{await end();}return;}
+ const asks={quit:['Завершить центр?','Центр остановит только собственные процессы и выйдет. Системная служба и внешние процессы останутся как есть.','Выйти'],proxyInstall:['Установить компонент?','Скачать официальный исполняемый файл Flowseal и проверить SHA-256. Установка сама по себе не запускает прокси.','Продолжить'],serviceStop:['Остановить службу?','Это прервёт работу службы zapret до следующего запуска.','Остановить'],saveList:['Сохранить список?','Старые строки будут сохранены в резервной копии.','Сохранить']};
+ if(asks[n]&&!await confirmBox(...asks[n]))return;
+ if(blocked())return;
+ begin();
+ try{
+  if(n==='quit'){await call('quit_center');return;}
+  if(n==='tray'){await call('hide_center');return;}
+  const msg=n==='saveList'?await call('save_domains',{text:q('#domains').value,revision:rev}):await call('action',{name:n});
+  if(n==='saveList'){composing=false;rev=null;}
+  if(n==='choosePackage'||n==='refresh')profileChecks=null;
+  toast(msg);
+ }catch(x){toast(String(x),true);}finally{await end();}
 }
-document.addEventListener('change',async ev=>{if(ev.target.id==='profile'){try{await call('choose_profile',{name:ev.target.value});toast('Выбран профиль для следующего запуска');}catch(x){toast(x,true)}await refresh();}});
-document.addEventListener('click',async ev=>{
-const b=ev.target.closest('button');if(!b||b.disabled)return;
-if(b.dataset.page){const want=b.dataset.page;if(!titles[want]||want===page)return;if(composing&&!await confirmBox('Закрыть редактор?','Несохранённые изменения не попадут в файл.','Закрыть'))return;composing=false;rev=null;page=want;q('main').scrollTop=0;render();return;}
-if(b.dataset.pref){if(working)return;working=true;const name=b.dataset.pref,val=b.getAttribute('aria-checked')!=='true';try{await call('preference',{name,value:val});toast('Настройка сохранена');}catch(x){toast(x,true)}finally{working=false;await refresh();}return;}
-if(b.dataset.act)await action(b.dataset.act);
+document.addEventListener('change',async ev=>{
+ if(ev.target.id==='journal-filter'){journalFilter=ev.target.value;render(true);return;}
+ if(ev.target.id==='profile'&&!blocked()){const name=ev.target.value;begin();try{await call('choose_profile',{name});toast('Выбран профиль для следующего запуска');}catch(x){toast(x,true)}finally{await end();}}
 });
-refresh();setInterval(()=>{if(!document.hidden&&!working&&!composing&&!activeRead&&!q('#modal').open)refresh()},8000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!working&&!composing)refresh()});
+document.addEventListener('focusout',ev=>{if(ev.target.id==='profile'&&!working)setTimeout(()=>render(),0);});
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest('button');if(!b||b.disabled)return;
+ if(b.dataset.page){const want=b.dataset.page;if(!titles[want]||want===page||working||activeRead)return;if(composing&&!await confirmBox('Закрыть редактор?','Несохранённые изменения не попадут в файл.','Закрыть'))return;composing=false;rev=null;page=want;q('main').scrollTop=0;render(true);return;}
+ if(b.dataset.pref){if(blocked())return;const name=b.dataset.pref,val=b.getAttribute('aria-checked')!=='true';begin();try{await call('preference',{name,value:val});toast('Настройка сохранена');}catch(x){toast(x,true)}finally{await end();}return;}
+ if(b.dataset.act)await action(b.dataset.act);
+});
+refresh(true);setInterval(()=>{if(!document.hidden&&!working&&!activeRead&&!composing&&!q('#modal').open)refresh()},8000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!working&&!activeRead&&!composing)refresh()});

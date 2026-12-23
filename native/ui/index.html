@@ -17,16 +17,28 @@
 <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v10H3z"/></symbol>
 <symbol id="i-diag" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
-</defs></svg>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10m-5-7.5a9 9 0 1 0 10 0"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v9h-6v-6H9v6H3z"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M7 6h13M7 12h13M7 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 3-.8 2.5L7 6.7 4.5 6l-2 3.5L4 12l-1.5 2.5 2 3.5 2.5-.7 2.2 1.2.8 2.5h4l.8-2.5 2.2-1.2 2.5.7 2-3.5L20 12l1.5-2.5-2-3.5-2.5.7-2.2-1.2L14 3z"/></symbol></defs></svg>
 <div class="shell">
-<aside><div class="brand"><svg class="brandmark"><use href="#i-mark"/></svg><div><strong>Zapret</strong><small>CONTROL CENTER</small></div></div>
-<nav aria-label="Разделы"><p class="nav-label">РАБОЧАЯ ОБЛАСТЬ</p>
-<button data-page="overview"><svg><use href="#i-overview"/></svg>Обзор</button><button data-page="profiles"><svg><use href="#i-profiles"/></svg>Профили</button><button data-page="monitor"><svg><use href="#i-diag"/></svg>Мониторинг</button><button data-page="proxy"><svg><use href="#i-proxy"/></svg>Telegram</button><button data-page="journal"><svg><use href="#i-log"/></svg>Журнал</button>
-<p class="nav-label second">ПРИЛОЖЕНИЕ</p><button data-page="settings"><svg><use href="#i-settings"/></svg>Настройки</button></nav>
-<div class="sidebar-foot"><span class="indicator"></span><span>Локальный центр</span><small>0.4 · PREVIEW</small></div></aside>
-<main id="main"><header><div class="crumb"><span>Центр управления</span><span class="slash">/</span><b id="crumb">Обзор</b></div><button id="refresh" data-act="refresh" class="quiet" title="Обновить состояние"><svg><use href="#i-refresh"/></svg>Обновить</button></header>
-<div id="live" role="status" aria-live="polite"></div><div id="view"><h1>Обзор</h1><p class="sub">Получаем локальное состояние…</p></div>
+<aside><div class="brand"><img class="brandmark-img" src="brand-icon.svg" alt=""><div><strong>Zapret</strong><small>Control Center</small></div></div>
+<nav aria-label="Основная навигация">
+<button data-page="overview"><svg aria-hidden="true"><use href="#i-home"/></svg>Главная</button>
+<button data-page="tests"><svg aria-hidden="true"><use href="#i-log"/></svg>Тесты</button>
+<button data-page="proxy"><svg aria-hidden="true"><use href="#i-proxy"/></svg>Telegram Proxy</button>
+<button data-page="monitor"><svg aria-hidden="true"><use href="#i-diag"/></svg>Мониторинг</button>
+<button data-page="diagnostics"><svg aria-hidden="true"><use href="#i-engine"/></svg>Диагностика</button>
+<button data-page="editor"><svg aria-hidden="true"><use href="#i-settings"/></svg>Конструктор</button>
+<button data-page="lists"><svg aria-hidden="true"><use href="#i-list"/></svg>Списки</button>
+<button data-page="journal"><svg aria-hidden="true"><use href="#i-log"/></svg>Логи</button>
+<button data-page="settings"><svg aria-hidden="true"><use href="#i-gear"/></svg>Настройки</button></nav>
+<div class="sidebar-foot"><div class="mini"><span id="miniStatus">Отключено</span><small>α3</small></div><button id="tray" data-act="tray" class="quiet">В трей</button></div></aside>
+<main id="main"><div id="activity" role="status" aria-live="polite"></div>
+<div id="live" role="status" aria-live="polite"></div><div id="view"><div class="page-heading"><h1>Главная</h1><p>Получаем локальное состояние…</p></div></div>
 </main></div>
 <div id="notice" role="status" aria-live="polite"></div>
-<dialog id="modal"><form method="dialog"><h2 id="modal-title"></h2><p id="modal-body"></p><div class="actions"><button value="cancel" class="quiet">Отмена</button><button id="modal-ok" value="ok" class="primary">Продолжить</button></div></form></dialog>
+<dialog id="modal" aria-labelledby="modal-title" aria-describedby="modal-body"><form method="dialog"><h2 id="modal-title"></h2><p id="modal-body"></p><div class="actions"><button value="cancel" class="quiet">Отмена</button><button id="modal-ok" value="ok" class="primary">Продолжить</button></div></form></dialog>
 </body></html>

@@ -5466,7 +5466,7 @@ dependencies = [
 
 [[package]]
 name = "zapret-control-native"
-version = "0.4.0-alpha.2"
+version = "0.4.0-alpha.3"
 dependencies = [
  "dunce",
  "open",

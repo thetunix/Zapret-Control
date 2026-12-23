@@ -1,0 +1,48 @@
+name: Rust UX Preview
+on:
+  push:
+    branches: [preview/rust-ux]
+    paths: ['native/**', '.github/workflows/rust-ux.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui:
+    if: github.ref == 'refs/heads/preview/rust-ux'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - name: Test full interactive UI in Edge with a mock backend
+        run: python native/tools/browser-mock.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Rust-UX-Preview-Screenshots
+          path: native/screens/*.png
+          retention-days: 7
+          if-no-files-found: warn
+  native:
+    if: github.ref == 'refs/heads/preview/rust-ux'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --locked --manifest-path native/Cargo.toml
+      - run: cargo +stable build --release --locked --manifest-path native/Cargo.toml
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preview-output | Out-Null
+          Copy-Item native/target/release/zapret-control-native.exe preview-output/
+          (Get-FileHash preview-output/zapret-control-native.exe -Algorithm SHA256).Hash | Set-Content preview-output/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rust-Windows-UX-Preview
+          path: preview-output
+          retention-days: 7
+          if-no-files-found: error
