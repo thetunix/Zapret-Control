@@ -53,9 +53,9 @@ vec3 stripe(vec2 uv,float t){
   float track=tilt+bend+(swell(vec2(p.x*3.3+t*0.07,p.y*3.0))-0.5)*0.12;
   float lanes=0.5+0.5*sin(track*5.7+t*0.29);
   float cross=0.5+0.5*cos((p.x-p.y)*4.3+t*0.18);
-  vec3 violet=vec3(0.506,0.024,0.745);
-  vec3 teal=vec3(0.259,1.0,0.914);
-  vec3 white=vec3(1.0);
+  vec3 violet=vec3(0.74,0.64,0.86);
+  vec3 teal=vec3(0.48,0.76,0.77);
+  vec3 white=vec3(0.96,0.94,0.98);
   vec3 col=mix(violet,teal,smoothstep(0.12,0.87,lanes));
   float fold=smoothstep(0.05,0.26,abs(track+0.18+0.12*sin(t*0.21)));
   col=mix(white,col,0.42+fold*0.58);
@@ -68,7 +68,9 @@ void main(){
   // Keep the visual reference but maintain dark-theme foreground contrast.
   float edges=smoothstep(0.18,0.82,length(uv-vec2(0.50,0.54)));
   float dust=(jitter(floor(gl_FragCoord.xy))-0.5)*0.014;
-  vec3 dark=vec3(0.028,0.031,0.045)+vivid*(0.39-0.11*edges)+dust;
+  float gain=u_mode<1.5?0.39:0.31;
+  float vignette=u_mode<1.5?0.11:0.075;
+  vec3 dark=vec3(0.028,0.031,0.045)+vivid*(gain-vignette*edges)+dust;
   vec3 neutral=vec3(0.105,0.105,0.113);
   gl_FragColor=vec4(clamp(mix(neutral,dark,clamp(u_strength,0.0,1.0)),0.0,1.0),1.0);
 }`;

@@ -244,9 +244,16 @@ with sync_playwright() as p:
  page.keyboard.press('Tab')
  assert page.evaluate("document.activeElement!==document.body")
  # Actual shader rendering, switching and persistence through the mock native bridge.
+ def check_sidebar():
+  sidebar=page.evaluate("getComputedStyle(document.querySelector('aside')).backgroundColor")
+  active=page.evaluate("getComputedStyle(document.querySelector('nav [aria-current=page]')).backgroundColor")
+  assert sidebar.startswith('rgba(') and float(sidebar.split(',')[-1].strip().rstrip(')'))<=0.2,sidebar
+  assert active.startswith('rgba(') and float(active.split(',')[-1].strip().rstrip(')'))<=0.2,active
+  assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")=='#d4c6e7'
  nav('settings')
  page.locator('#background-effect').select_option('oceanic')
  page.wait_for_function("__snap.backgroundEffect==='oceanic'&&zccBackground.getStats().ready")
+ check_sidebar()
  ocean=page.evaluate("zccBackground.getStats()")
  assert ocean['usingWebGL'] and ocean['bufferWidth']*ocean['bufferHeight']<=600000
  page.locator('#background-strength').evaluate("(el)=>{el.value='85';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}")
@@ -281,6 +288,7 @@ with sync_playwright() as p:
  nav('settings')
  page.locator('#background-effect').select_option('stripe')
  page.wait_for_function("__snap.backgroundEffect==='stripe'&&zccBackground.getStats().ready")
+ check_sidebar()
  page.wait_for_timeout(3500)
  snapshot_file('12-background-settings.png')
  nav('overview')

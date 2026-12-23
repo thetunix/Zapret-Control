@@ -371,3 +371,23 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;ba
 input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
 :root.ambient-paused body::before{animation-play-state:paused}
+
+/* Milky lavender and a transparent navigation rail over the same background. */
+:root{--accent:#d4c6e7;--accent-hover:#e3d8ef;--accent-ink:#2c2537}
+aside{background:rgba(21,19,25,.14);border-right:1px solid rgba(226,217,238,.15)}
+.brand small,.sidebar-foot small,.sidebar-foot{color:#c7c2cf}
+nav button{color:#e0dce7}
+nav button[aria-current=page]{background:rgba(227,217,242,.12);color:#fff}
+nav button[aria-current=page]:before{background:var(--accent)}
+nav button[aria-current=page] svg{color:var(--accent)}
+nav button:not([aria-current]):hover:not(:disabled){background:rgba(227,217,242,.075);color:#fff}
+nav button[aria-current=page]:hover:not(:disabled){background:rgba(227,217,242,.16)}
+.sidebar-foot{border-top-color:rgba(226,217,238,.16)}
+.power-button.online{border-color:#b3a4c6}
+.power-button.online .power-core{background:#61566f;border-color:#a89bb8;color:#faf7ff}
+.power-button:not(.online):hover:not(:disabled) .power-core{background:#403b47}
+.tgws-steps li>span{background:#403947;border-color:#7d708d;color:var(--accent)}
+:root[data-shader-ready="true"]{--muted:#d0ccd6;--subtle:#c0bdc9}
+:root[data-background-effect="ambient"] body::before{background:radial-gradient(ellipse at 68% 28%,rgba(180,160,204,.29) 0%,transparent 53%),radial-gradient(ellipse at 98% 75%,rgba(120,138,169,.18) 0%,transparent 46%)}
+:root[data-background-effect="stripe"] body::before{background:radial-gradient(ellipse at 12% 47%,#526e72,transparent 58%),radial-gradient(ellipse at 66% 24%,#6a5a78,transparent 60%),linear-gradient(145deg,#283740,#3d3549)}
+@media(forced-colors:active){aside{background:Canvas;border-right:1px solid CanvasText}nav button[aria-current=page]{background:Highlight;color:HighlightText}}
