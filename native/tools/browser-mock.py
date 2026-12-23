@@ -65,26 +65,26 @@ with sync_playwright() as p:
   aligned(p['cx'],g['cx'],'power centered on grid')
   aligned(c['w'],l['w'],'equal left/right column widths')
   aligned(c['y'],l['y'],'shared top rail')
-  aligned(c['bottom'],l['bottom'],'shared bottom rail')
+  assert c['h']<=270 and l['h']<=160, f'oversized home groups: {c["h"]}, {l["h"]}'
   aligned(p['w'],168 if width>1050 else 144 if width<=790 else 152,'power size')
   if width>1050:
    aligned(c['w'],m['w'],'equal center column width')
    aligned(c['y'],m['y'],'center top rail')
-   aligned(c['bottom'],m['bottom'],'center bottom rail')
+   assert m['h']<=235, f'oversized center group: {m["h"]}'
    aligned(m['x']-c['right'],16,'grid first gap')
    aligned(l['x']-m['right'],16,'grid second gap')
   else:
    aligned(l['x']-c['right'],16,'compact gap')
-   aligned(m['y']-c['bottom'],16,'second-row gap')
+   aligned(m['y']-max(c['bottom'],l['bottom']),16,'second-row gap')
    aligned(m['x'],g['x'],'compact full-width start')
    aligned(m['right'],g['right'],'compact full-width end')
-  print(f"home grid {width}px: aligned columns, power {p['w']}px")
+  print(f"home grid {width}px: aligned columns, content heights {c['h']}/{m['h']}/{l['h']}, power {p['w']}px")
  def check_telegram_grid(width):
   no_overflow(width)
   a=rect('.tgws-hero');b=rect('.tgws-info')
   if width>950:
    aligned(a['y'],b['y'],'telegram top rail')
-   aligned(a['bottom'],b['bottom'],'telegram bottom rail')
+   assert a['h']<=370 and b['h']<=350, f'oversized telegram groups: {a["h"]}, {b["h"]}'
    aligned(b['x']-a['right'],16,'telegram column gap')
   else:
    aligned(a['x'],b['x'],'telegram stacked start')
@@ -99,7 +99,7 @@ with sync_playwright() as p:
     a,b=cards[i:i+2]
     aligned(a['w'],b['w'],'settings equal widths')
     aligned(a['y'],b['y'],'settings row top')
-    aligned(a['bottom'],b['bottom'],'settings row bottom')
+    assert a['h']<=220 and b['h']<=220, f'oversized settings groups: {a["h"]}, {b["h"]}'
     aligned(b['x']-a['right'],16,'settings column gap')
   else:
    for a,b in zip(cards,cards[1:]):

@@ -276,3 +276,53 @@ nav button{min-height:44px;padding:8px 12px}
 @media(max-width:950px){:root{--space:16px}.shell{grid-template-columns:176px minmax(0,1fr)}.home-power-zone{min-height:192px}.power-button{width:152px;height:152px}.power-core svg{width:56px;height:56px}.tgws-layout{grid-template-columns:1fr}.tgws-hero,.tgws-info{grid-column:auto}.tgws-info{grid-template-rows:auto auto}.settings-grid{grid-template-columns:1fr}}
 @media(max-width:790px){.shell{grid-template-columns:168px minmax(0,1fr)}.home-power-zone{min-height:176px}.power-button{width:144px;height:144px;padding:10px}.power-core svg{width:52px;height:52px}.home-quick-actions>button{width:96px;font-size:12px;padding:8px}.home-config,.home-logs,.home-center-stack{padding:12px}.home-config .action-group button{padding:8px}.classic-toolbar>.action-group{gap:8px}.classic-toolbar>.action-group button{min-height:36px}.home-center-stack{grid-template-columns:1fr}.home-center-stack .home-card-title{grid-column:1}.monitor-strip{gap:0}}
 @media(max-height:590px){aside{padding-top:8px}.brand{margin-bottom:16px}.home-power-zone{min-height:176px}}
+
+/* User feedback: large focal control, compact content groups. Keep shared grid
+   rails, but remove decorative empty rectangles and forced equal heights. */
+.home-bottom{align-items:start}
+.home-config,.home-center-stack,.home-logs{align-self:start;background:transparent;border:0;border-top:1px solid var(--border);border-radius:0;padding:8px 0 0;min-height:0}
+.compact-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px;margin-bottom:8px}
+.home-config .home-live-status{margin:0;flex-shrink:0}.home-live-status .state-label{font-size:12px}
+.home-config label{margin-bottom:4px}
+.home-config .config-metrics{margin:8px 0;gap:4px}
+.home-config .action-group{margin-top:0;gap:4px 8px}
+.home-config .action-group button{min-height:40px}
+.home-card-title{line-height:24px}
+.home-center-stack{gap:0;align-items:stretch}
+.power-state{margin:8px 0 8px}
+.power-state h2{font-size:19px}
+.home-service-mini{margin:0}
+.home-service-mini>div{padding:8px 0;min-height:44px}
+.home-service-mini .text-button{min-height:40px}
+.home-logs .pane-heading{margin-bottom:8px}
+.home-logs .log-list li{padding:8px 0;gap:8px}
+.pane{background:transparent;border:0;border-top:1px solid var(--border);border-radius:0;padding:0 0 8px;margin-top:16px;min-height:0}
+.pane-heading{min-height:40px;gap:8px}
+.setting-row{padding:8px 0;min-height:0;gap:8px;border-top:1px solid var(--border-soft)}
+.setting-row p{margin-top:3px}
+.settings-grid{align-items:start;gap:16px}
+.settings-grid .pane{align-self:start}
+.settings-grid .pane-heading h2{font-size:15px}
+.tgws-layout{align-items:start;gap:16px}
+.tgws-hero{align-self:start;background:transparent;border:0;border-top:1px solid var(--border);border-radius:0;padding:12px 0 8px;gap:8px;text-align:left;align-items:stretch}
+.tgws-header{display:flex;align-items:center;gap:12px;min-width:0}
+.tgws-symbol{width:56px;height:56px;flex:0 0 56px;border-radius:12px}
+.tgws-symbol svg{width:30px;height:30px}
+.tgws-heading{min-width:0;flex:1}
+.tgws-heading h2{font-size:21px;margin:2px 0 3px}
+.tgws-heading p{color:var(--muted);font-size:13px}
+.tgws-hero .center{justify-content:flex-start}
+.tgws-launch{width:100%;margin-top:4px;padding:0 12px;border-radius:5px}
+.tgws-launch .setting-row{padding:4px 0;min-height:44px}
+.tgws-meta{margin-top:4px;padding:8px 0 4px;gap:8px}
+.tgws-meta div{gap:2px}
+.tgws-update{margin:0;width:100%}
+.tgws-info{align-self:start;grid-template-rows:auto auto;gap:16px}
+.tgws-info .pane{align-self:start}
+.tgws-steps li{padding:8px 0;gap:8px}
+.tgws-steps p{margin-top:2px}
+.monitor-strip{padding:8px 0;border-radius:5px}
+.monitor-strip>div{padding:4px 12px;gap:4px}
+@media(min-height:850px) and (min-width:1060px){.classic-home{min-height:0;grid-template-rows:auto auto}.home-power-zone{min-height:216px}.power-button{width:168px;height:168px}}
+@media(max-width:1050px){.home-bottom{align-items:start}.home-center-stack{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:24px auto;gap:8px 16px}.home-center-stack .power-state{margin:0}.home-center-stack .home-service-mini{margin:0}}
+@media(max-width:790px){.home-config,.home-center-stack,.home-logs{padding:8px 0 0}.home-center-stack{grid-template-columns:1fr}.compact-head{flex-wrap:wrap;gap:4px}.tgws-layout{gap:16px}}
