@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 import time, json
 root = Path.cwd()
 with sync_playwright() as p:
- browser = p.chromium.launch(args=['--no-sandbox','--disable-dev-shm-usage'])
+ browser = p.chromium.launch(channel='msedge' if __import__('os').name=='nt' else None, args=['--no-sandbox','--disable-dev-shm-usage'])
  page=browser.new_page(viewport={"width":1060,"height":710},device_scale_factor=1)
  errors=[]
  page.on('pageerror',lambda err:errors.append(str(err)))
@@ -43,7 +43,7 @@ with sync_playwright() as p:
  page.get_by_role('button',name='Импортировать',exact=True).click()
  page.locator('#modal').get_by_role('button',name='Импортировать').click()
  page.get_by_role('switch',name='Запускать центр в трее').wait_for()
- assert page.get_by_role('switch',name='Запускать центр в трее').get_attribute('aria-checked')=='true'
+ page.wait_for_function("document.querySelector('[data-pref=startMinimized]')?.getAttribute('aria-checked')==='true'")
  page.locator('nav [data-page="monitor"]').click()
  page.get_by_text('Успешных: 12',exact=True).wait_for()
  (root/'native/screens').mkdir(exist_ok=True)
@@ -55,7 +55,7 @@ with sync_playwright() as p:
  sw=page.get_by_role('switch',name='Запускать Telegram-прокси вместе с центром')
  assert sw.get_attribute('aria-checked')=='false'
  sw.click()
- assert sw.get_attribute('aria-checked')=='true'
+ page.wait_for_function("document.querySelector('[data-pref=autoProxy]')?.getAttribute('aria-checked')==='true'")
  page.locator('nav [data-page="profiles"]').click()
  page.get_by_role('button',name='Редактировать').click()
  page.locator('#domains').fill('example.com\nexample.org')

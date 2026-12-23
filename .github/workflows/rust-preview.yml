@@ -7,6 +7,24 @@ on:
 permissions:
   contents: read
 jobs:
+  browser-mock:
+    if: github.ref == 'refs/heads/preview/rust-parity'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test runner
+        run: python -m pip install playwright
+      - name: Test UI against a mock bridge in Microsoft Edge
+        run: python native/tools/browser-mock.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Rust-Preview-Mock-Screenshot
+          path: native/screens/monitor-browser-mock.png
   verify:
     if: github.ref == 'refs/heads/preview/rust-parity'
     runs-on: windows-latest
