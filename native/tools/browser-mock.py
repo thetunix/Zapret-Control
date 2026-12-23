@@ -1,17 +1,18 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import os,json
+import os,json,io
+from PIL import Image
 
 root=Path.cwd()
 screens=root/'native/screens'
 screens.mkdir(exist_ok=True)
 with sync_playwright() as p:
- browser=p.chromium.launch(channel='msedge' if os.name=='nt' else None,args=['--no-sandbox','--disable-dev-shm-usage'])
+ browser=p.chromium.launch(channel='msedge' if os.name=='nt' else None,args=['--no-sandbox','--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
  page=browser.new_page(viewport={"width":1060,"height":710},device_scale_factor=1)
  errors=[]
  page.on('pageerror',lambda err:errors.append(str(err)))
  page.add_init_script("""window.__calls=[]; window.__snap={
-    autoProxy:false,closeToTray:false,startMinimized:false,busy:false,warning:null,classic:true,isolated:true,
+    autoProxy:false,closeToTray:false,startMinimized:false,backgroundEffect:'ambient',backgroundMotion:true,backgroundStrength:70,busy:false,warning:null,classic:true,isolated:true,
     service:{kind:'stopped',detail:'Установленная служба остановлена'}, localEngine:{kind:'stopped',profile:null},
     selectedProfile:'general.bat',proxy:{kind:'stopped',installed:true,detail:'Компонент установлен',version:'1.0'},
     package:{path:'E:\\\\Zapret Control Center\\\\zapret',engine:'bin/winws.exe',profiles:['general.bat','general (ALT).bat','general (ALT2).bat'],checks:[{name:'Движок',ok:true,note:'winws.exe'},{name:'Профили',ok:true,note:'3 найдено'},{name:'Каталог списков',ok:true,note:'lists'}]},
@@ -22,6 +23,7 @@ with sync_playwright() as p:
     __calls.push({n,a});
     if(n==='snapshot') return structuredClone(__snap);
     if(n==='hide_center')return;
+    if(n==='background_preference'){if(!['off','ambient','oceanic','stripe'].includes(a.effect)||a.strength<0||a.strength>100)throw 'Invalid background';__snap.backgroundEffect=a.effect;__snap.backgroundStrength=a.strength;return;}
     if(n==='check_profiles')return [{name:'general.bat',ok:true,detail:'Читается нативным загрузчиком · 13 аргументов'},{name:'general (ALT).bat',ok:false,detail:'Неподдерживаемый путь'}];
     if(n==='preview_import')return {fileName:'C:\\\\classic\\\\settings.json',revision:'preview-test',selectedProfile:'general.bat',bestProfile:'general.bat',startMinimized:true,history:[{config:'general.bat',ok:12,total:100,checkedAt:1766532600000}]};
     if(n==='apply_import'){if(a.revision!=='preview-test')throw 'Revision mismatch';__snap.legacyHistory=[{config:'general.bat',ok:12,total:100,checkedAt:1766532600000}];__snap.legacyBestProfile='general.bat';__snap.startMinimized=true;return;}
@@ -241,6 +243,65 @@ with sync_playwright() as p:
  page.locator('nav [data-page=tests]').focus()
  page.keyboard.press('Tab')
  assert page.evaluate("document.activeElement!==document.body")
+ # Actual shader rendering, switching and persistence through the mock native bridge.
+ nav('settings')
+ page.locator('#background-effect').select_option('oceanic')
+ page.wait_for_function("__snap.backgroundEffect==='oceanic'&&zccBackground.getStats().ready")
+ ocean=page.evaluate("zccBackground.getStats()")
+ assert ocean['usingWebGL'] and ocean['bufferWidth']*ocean['bufferHeight']<=600000
+ page.locator('#background-strength').evaluate("(el)=>{el.value='85';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}")
+ page.wait_for_function("__snap.backgroundStrength===85 && zccBackground.getStats().strength===85")
+ nav('overview')
+ page.wait_for_timeout(3500)
+ snapshot_file('10-oceanic-home.png')
+ def gif_preview(name):
+  images=[]
+  for _ in range(13):
+   png=page.screenshot(animations='allow')
+   im=Image.open(io.BytesIO(png)).convert('RGB');im.thumbnail((840,560))
+   images.append(im.convert('P',palette=Image.Palette.ADAPTIVE,colors=256))
+   page.wait_for_timeout(180)
+  images[0].save(screens/name,save_all=True,append_images=images[1:],duration=240,loop=0,disposal=2)
+ before=page.evaluate("zccBackground.getStats().frames")
+ gif_preview('11-oceanic-motion.gif')
+ assert page.evaluate("zccBackground.getStats().frames")>before+5
+ page.evaluate("zccBackground.setWindowVisible(false)")
+ page.wait_for_function("!zccBackground.getStats().animated")
+ paused=page.evaluate("zccBackground.getStats().frames")
+ page.wait_for_timeout(300)
+ assert page.evaluate("zccBackground.getStats().frames")==paused
+ page.evaluate("zccBackground.setWindowVisible(true)")
+ page.wait_for_function("zccBackground.getStats().frames>"+str(paused))
+ page.emulate_media(reduced_motion='reduce')
+ page.wait_for_function("!zccBackground.getStats().animated")
+ reduced=page.evaluate("zccBackground.getStats().frames")
+ page.wait_for_timeout(300)
+ assert page.evaluate("zccBackground.getStats().frames")==reduced
+ page.emulate_media(reduced_motion='no-preference')
+ nav('settings')
+ page.locator('#background-effect').select_option('stripe')
+ page.wait_for_function("__snap.backgroundEffect==='stripe'&&zccBackground.getStats().ready")
+ page.wait_for_timeout(3500)
+ snapshot_file('12-background-settings.png')
+ nav('overview')
+ snapshot_file('13-stripe-home.png')
+ before=page.evaluate("zccBackground.getStats().frames")
+ gif_preview('14-stripe-motion.gif')
+ assert page.evaluate("zccBackground.getStats().frames")>before+5
+ nav('settings')
+ page.get_by_role('switch',name='Анимация фона').click()
+ page.wait_for_function("__snap.backgroundMotion===false&&!zccBackground.getStats().animated")
+ stopped=page.evaluate("zccBackground.getStats().frames")
+ page.wait_for_timeout(300)
+ assert page.evaluate("zccBackground.getStats().frames")==stopped
+ page.locator('#background-effect').select_option('off')
+ page.wait_for_function("__snap.backgroundEffect==='off'&&!zccBackground.getStats().usingWebGL")
+ assert page.locator('#ambient-shader').count()==0
+ assert page.evaluate("getComputedStyle(document.body,'::before').display")=='none'
+ page.locator('#background-effect').select_option('ambient')
+ page.wait_for_function("__snap.backgroundEffect==='ambient'")
+ assert page.locator('#ambient-shader').count()==0
+ print("PASS: Oceanic/Stripe actual WebGL, preference bridge, animation pause, reduced motion, strength, off and fallback resource retirement")
  assert not errors, errors
  print(json.dumps({"result":"PASS","checks":["classic central power control and separate Telegram tab","profile selected before start","separate Windows service control with confirmation","external process disabled","proxy autostart opt-in without start","native commands through mock only","profile diagnostics","domain editing","settings import","monitor history","journal filter","750/950/1060/1440 layouts","keyboard focus"]},ensure_ascii=False))
  browser.close()

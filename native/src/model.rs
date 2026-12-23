@@ -45,12 +45,25 @@ pub struct Settings {
     pub selected_profile: Option<String>,
     pub close_to_tray: bool,
     pub start_minimized: bool,
+    pub background_effect: Option<String>,
+    pub background_motion: Option<bool>,
+    pub background_strength: Option<u8>,
     pub legacy_best_profile: Option<String>,
     pub legacy_history: Vec<crate::migration::History>,
     pub package: Option<PathBuf>,
     pub classic: Option<PathBuf>,
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
+}
+impl Settings {
+    pub fn effective_background(&self) -> &str {
+        self.background_effect.as_deref().filter(|v| valid_background(v)).unwrap_or("ambient")
+    }
+    pub fn effective_background_motion(&self) -> bool { self.background_motion.unwrap_or(true) }
+    pub fn effective_background_strength(&self) -> u8 { self.background_strength.unwrap_or(70).min(100) }
+}
+pub fn valid_background(value: &str) -> bool {
+    matches!(value, "off" | "ambient" | "oceanic" | "stripe")
 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Entry {
@@ -328,6 +341,27 @@ mod tests {
         let p = Paths::from_env(true).unwrap();
         assert!(!p.load().0.auto_proxy);
         assert!(!p.data.exists());
+    }
+    #[test]
+    fn background_settings_persist_and_validate() {
+        let p = Paths::from_env(true).unwrap();
+        let (mut s, mut warning) = p.load();
+        assert_eq!(s.effective_background(), "ambient");
+        assert_eq!(s.effective_background_strength(), 70);
+        assert!(s.effective_background_motion());
+        s.background_effect = Some("oceanic".into());
+        s.background_motion = Some(false);
+        s.background_strength = Some(85);
+        p.save(&s, &mut warning).unwrap();
+        let (copy, _) = p.load();
+        assert_eq!(copy.effective_background(), "oceanic");
+        assert_eq!(copy.effective_background_strength(), 85);
+        assert!(!copy.effective_background_motion());
+        assert!(!valid_background("unknown"));
+        s.background_effect = Some("unknown".into());
+        s.background_strength = Some(255);
+        assert_eq!(s.effective_background(), "ambient");
+        assert_eq!(s.effective_background_strength(), 100);
     }
     #[test]
     fn settings_are_atomic_keep_future_keys() {

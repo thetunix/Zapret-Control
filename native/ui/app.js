@@ -107,12 +107,25 @@ function monitorPage(){
  panel('История классических тестов',history.length?'<p class="panel-note">Архив результатов, не подтверждение текущей доступности сети. Лучший в старых тестах: <strong>'+e(state.legacyBestProfile||'Не выбран')+'</strong></p><div class="data-table"><table><thead><tr><th>Профиль</th><th>Проверено</th><th>Успешных</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+e(h.config)+'</td><td>'+e(when(h.checkedAt,true))+'</td><td>'+e(h.ok)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="empty">История пока не импортирована. Сетевые тесты ещё не перенесены в Rust.</p>',go('settings','Импорт'));
 }
 function journal(){return heading('Логи','Последние 160 событий центра. Секреты Telegram и ссылки подключения не записываются.')+panel('События',logRows(160,journalFilter),'<label class="inline-label" for="journal-filter">Показать</label><select id="journal-filter"><option value="all"'+(journalFilter==='all'?' selected':'')+'>Все</option><option value="warn"'+(journalFilter==='warn'?' selected':'')+'>Ошибки и предупреждения</option><option value="ok"'+(journalFilter==='ok'?' selected':'')+'>Успешные</option></select>');}
+const backgroundModes={ambient:'Мягкое свечение',oceanic:'Oceanic · волны',stripe:'Stripe · цветные ленты',off:'Выключен'};
+function backgroundValues(s=state){return {effect:Object.hasOwn(backgroundModes,s?.backgroundEffect)?s.backgroundEffect:'ambient',motion:s?.backgroundMotion!==false,strength:Number.isFinite(s?.backgroundStrength)?s.backgroundStrength:70};}
+function syncBackground(force=false){
+ if(!state||(!force&&document.activeElement?.id==='background-strength'&&!working))return;
+ const bg=backgroundValues();window.zccBackground?.setPreferences(bg.effect,bg.motion,bg.strength);
+}
+function backgroundPreferences(){
+ const bg=backgroundValues();const disable=blocked()?' disabled':'';
+ const stats=window.zccBackground?.getStats();const fallback=['oceanic','stripe'].includes(bg.effect)&&stats&&!stats.usingWebGL?'WebGL недоступен: упрощённый локальный фон.':'Анимация и цвета работают локально.';
+ return line('Фон',fallback, '<select id="background-effect" aria-label="Эффект фона"'+disable+'>'+Object.entries(backgroundModes).map(([v,label])=>'<option value="'+v+'"'+(v===bg.effect?' selected':'')+'>'+e(label)+'</option>').join('')+'</select>')+
+ line('Яркость эффекта','Не влияет на яркость текста и кнопок.','<div class="range-control"><input type="range" min="0" max="100" step="5" id="background-strength" aria-label="Яркость эффекта" value="'+bg.strength+'"'+(blocked()||bg.effect==='off'?' disabled':'')+'><output for="background-strength" id="background-value">'+bg.strength+'%</output></div>')+
+ line('Анимация фона','Учитывает настройку Windows «Уменьшить движение».',toggle('backgroundMotion',bg.motion,'Анимация фона'));
+}
 function settings(){
  const s=state.service;
  return heading('Настройки','Параметры Rust-версии хранятся отдельно от классического центра.')+
  '<div class="settings-grid">'+
  panel('Автоматизация',line('Telegram-прокси при запуске','Не добавляет центр в автозагрузку Windows.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси при открытии центра'))+line('Автозапуск Zapret и Windows','Эти параметры ещё доступны только в классической версии.',legacyAction('Открыть')))+
- panel('Внешний вид',line('Тема','Обновлённая тёмная тема; расширенный выбор тем пока в классическом центре.',legacyAction('Темы')))+
+ panel('Внешний вид',backgroundPreferences()+line('Тема','Дополнительные темы классического центра.',legacyAction('Темы')))+
  panel('Игровой фильтр',line('Настройка TCP / UDP','Настраивается в классической версии; Rust использует установленный профиль.',legacyAction('Открыть')))+
  panel('Приложение',line('Версия','Rust · Windows WebView2 · 0.4.0-alpha.3 preview')+line('Обновления','Встроенный Rust-апдейтер пока не перенесён.',btn('release','Релизы GitHub','quiet','link')))+
  panel('Ресурсы и память',line('Свернуть в трей','Не завершает запущенные центром компоненты.',btn('tray','В трей','quiet','',blocked())))+
@@ -125,14 +138,15 @@ function settings(){
 const pages={overview,tests,proxy:proxyPage,monitor:monitorPage,diagnostics,editor:editorPage,lists:listsPage,journal,settings};
 function render(force=false){
  if(!state)return;
+ syncBackground(force);
  document.querySelectorAll('nav [data-page]').forEach(n=>{if(n.dataset.page===page)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');n.disabled=working||activeRead;});
  const warn=[state.warning,state.isolated?'Тестовый режим: реальные процессы и сеть не изменяются.':''].filter(Boolean).join(' ');
  if(q('#live').textContent!==warn)q('#live').textContent=warn;
  q('#tray').disabled=blocked(); q('#miniStatus').textContent=controls().live?'Запущено':controls().issue?'Требует внимания':'Отключено'; q('#view').setAttribute('aria-busy',String(working||activeRead));
  q('#activity').textContent=working||activeRead?'Выполняется операция…':'';
  if(composing&&page==='lists')return;
- const prev=document.activeElement,key=prev?.dataset?.act??prev?.dataset?.pref,selectId=prev?.tagName==='SELECT'?prev.id:null;
- if(selectId==='profile'&&!force&&!working)return;
+ const prev=document.activeElement,key=prev?.dataset?.act??prev?.dataset?.pref,selectId=prev?.tagName==='SELECT'||prev?.id==='background-strength'?prev.id:null;
+ if(['profile','background-effect','background-strength'].includes(prev?.id)&&!force&&!working)return;
  const html=pages[page]();
  if(!force&&rendered===html)return;
  rendered=html;q('#view').innerHTML=html;
@@ -164,17 +178,24 @@ async function action(n){
   toast(msg);
  }catch(x){toast(String(x),true);}finally{await end();}
 }
+document.addEventListener('input',ev=>{
+ if(ev.target.id==='background-strength'&&!blocked()){const bg=backgroundValues();const amount=Number(ev.target.value);q('#background-value').textContent=amount+'%';window.zccBackground?.setPreferences(bg.effect,bg.motion,amount);}
+});
 document.addEventListener('change',async ev=>{
+ if(['background-effect','background-strength'].includes(ev.target.id)&&!blocked()){
+  const bg=backgroundValues();const effect=ev.target.id==='background-effect'?ev.target.value:bg.effect;
+  const strength=ev.target.id==='background-strength'?Number(ev.target.value):bg.strength;
+  begin();try{await call('background_preference',{effect,strength});toast('Фон сохранён');}catch(x){toast(x,true)}finally{await end();}return;
+ }
  if(ev.target.id==='journal-filter'){journalFilter=ev.target.value;render(true);return;}
  if(ev.target.id==='profile'&&!blocked()){const name=ev.target.value;begin();try{await call('choose_profile',{name});toast('Выбран профиль для следующего запуска');}catch(x){toast(x,true)}finally{await end();}}
 });
-document.addEventListener('focusout',ev=>{if(ev.target.id==='profile'&&!working)setTimeout(()=>render(),0);});
+document.addEventListener('focusout',ev=>{if(['profile','background-effect','background-strength'].includes(ev.target.id)&&!working)setTimeout(()=>render(),0);});
 document.addEventListener('click',async ev=>{
  const b=ev.target.closest('button');if(!b||b.disabled)return;
  if(b.dataset.page){const want=b.dataset.page;if(!titles[want]||want===page||working||activeRead)return;if(composing&&!await confirmBox('Закрыть редактор?','Несохранённые изменения не попадут в файл.','Закрыть'))return;composing=false;rev=null;page=want;q('main').scrollTop=0;render(true);return;}
  if(b.dataset.pref){if(blocked())return;const name=b.dataset.pref,val=b.getAttribute('aria-checked')!=='true';begin();try{await call('preference',{name,value:val});toast('Настройка сохранена');}catch(x){toast(x,true)}finally{await end();}return;}
  if(b.dataset.act)await action(b.dataset.act);
 });
-function syncAmbient(){document.documentElement.classList.toggle('ambient-paused',document.hidden);}
-syncAmbient();document.addEventListener('visibilitychange',syncAmbient);
+window.__TAURI__?.event?.listen('center-visibility',({payload})=>window.zccBackground?.setWindowVisible(payload===true)).catch(()=>{});
 refresh(true);setInterval(()=>{if(!document.hidden&&!working&&!activeRead&&!composing&&!q('#modal').open)refresh()},8000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!working&&!activeRead&&!composing)refresh()});

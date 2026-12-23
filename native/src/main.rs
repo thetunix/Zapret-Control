@@ -19,7 +19,7 @@ use std::{
 use tauri::{
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, State,
+    Emitter, Manager, State,
 };
 fn lock<T>(m: &Mutex<T>) -> Res<MutexGuard<'_, T>> {
     m.lock()
@@ -31,6 +31,9 @@ struct Snapshot {
     auto_proxy: bool,
     close_to_tray: bool,
     start_minimized: bool,
+    background_effect: String,
+    background_motion: bool,
+    background_strength: u8,
     monitor: Option<monitor::Sample>,
     transitions: Vec<monitor::Sample>,
     legacy_best_profile: Option<String>,
@@ -119,6 +122,9 @@ impl Core {
             auto_proxy: s.auto_proxy,
             close_to_tray: s.close_to_tray,
             start_minimized: s.start_minimized,
+            background_effect: s.effective_background().to_owned(),
+            background_motion: s.effective_background_motion(),
+            background_strength: s.effective_background_strength(),
             monitor,
             transitions,
             legacy_best_profile: s.legacy_best_profile.clone(),
@@ -332,6 +338,7 @@ async fn preference(name: String, value: bool, core: State<'_, Arc<Core>>) -> Re
             "autoProxy" => c.edit(|s| s.auto_proxy = value)?,
             "closeToTray" => c.edit(|s| s.close_to_tray = value)?,
             "startMinimized" => c.edit(|s| s.start_minimized = value)?,
+            "backgroundMotion" => c.edit(|s| s.background_motion = Some(value))?,
             _ => return Err("Неизвестная настройка".into()),
         };
         c.record(
@@ -341,7 +348,7 @@ async fn preference(name: String, value: bool, core: State<'_, Arc<Core>>) -> Re
                 if name == "autoProxy" {
                     "Автозапуск Telegram-прокси"
                 } else {
-                    if name == "startMinimized" { "Запускать в трее" } else { "Сворачивать в трей" }
+                    if name == "startMinimized" { "Запускать в трее" } else if name == "backgroundMotion" { "Анимация фона" } else { "Сворачивать в трей" }
                 },
                 if value {
                     "включено"
@@ -353,6 +360,20 @@ async fn preference(name: String, value: bool, core: State<'_, Arc<Core>>) -> Re
         Ok(())
     })
     .await
+}
+#[tauri::command]
+async fn background_preference(effect: String, strength: u8, core: State<'_, Arc<Core>>) -> Res<()> {
+    if !model::valid_background(&effect) || strength > 100 {
+        return Err("Неизвестный фон или яркость вне диапазона".into());
+    }
+    let c = core.inner().clone();
+    blocking(move || {
+        c.edit(|s| {
+            s.background_effect = Some(effect);
+            s.background_strength = Some(strength);
+        })?;
+        Ok(())
+    }).await
 }
 #[tauri::command]
 async fn choose_profile(name: String, core: State<'_, Arc<Core>>) -> Res<()> {
@@ -430,7 +451,9 @@ async fn apply_import(revision: String, core: State<'_, Arc<Core>>) -> Res<()> {
 }
 #[tauri::command]
 fn hide_center(app: tauri::AppHandle) -> Res<()> {
-    app.get_webview_window("main").ok_or("Окно не найдено")?.hide().map_err(|e| e.to_string())
+    app.get_webview_window("main").ok_or("Окно не найдено")?.hide().map_err(|e| e.to_string())?;
+    let _ = app.emit("center-visibility", false);
+    Ok(())
 }
 #[tauri::command]
 fn quit_center(app: tauri::AppHandle) {
@@ -440,6 +463,7 @@ fn show<R: tauri::Runtime>(a: &tauri::AppHandle<R>) {
     if let Some(w) = a.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
+        let _ = a.emit("center-visibility", true);
         let _ = w.set_focus();
     }
 }
@@ -549,6 +573,7 @@ fn main() {
             snapshot,
             action,
             preference,
+            background_preference,
             choose_profile,
             read_domains,
             save_domains,
@@ -563,7 +588,7 @@ fn main() {
                 if let Some(c) = w.try_state::<Arc<Core>>() {
                     if c.prefs.lock().map(|p| p.0.close_to_tray).unwrap_or(false) {
                         api.prevent_close();
-                        let _ = w.hide();
+                        if w.hide().is_ok() { let _ = w.emit("center-visibility", false); }
                     }
                 }
             }

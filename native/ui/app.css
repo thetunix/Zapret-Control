@@ -348,3 +348,26 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;ba
 @media(min-height:850px) and (min-width:1060px){.tgws-power-button{height:168px;width:168px}}
 @media(max-width:950px){.tgws-power-button{width:152px;height:152px}}
 @media(max-width:790px){.tgws-power-button{width:144px;height:144px}}
+
+/* Selectable local backgrounds. Canvas and fallback are always below the app. */
+#ambient-shader{position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:-1}
+:root[data-shader-ready="false"] #ambient-shader{visibility:hidden}
+:root[data-background-effect="off"] body::before{display:none;animation:none}
+:root[data-background-effect="ambient"] body::before{animation:zccAmbient 24s ease-in-out infinite alternate}
+@keyframes zccAmbient{0%{transform:translate3d(-1.5%,-1%,0) scale(1.05);opacity:calc(var(--background-strength,.70)*.37)}100%{transform:translate3d(2%,1%,0) scale(1.1);opacity:calc(var(--background-strength,.70)*.54)}}
+:root[data-background-effect="oceanic"] body::before{background:linear-gradient(180deg,#315969,#155072 36%,#142c4d 74%,#0b151e);animation:none;transform:none;opacity:calc(var(--background-strength,.70)*.64)}
+:root[data-background-effect="stripe"] body::before{background:radial-gradient(ellipse at 9% 47%,#326b70,transparent 58%),radial-gradient(ellipse at 66% 24%,#4c286d,transparent 60%),linear-gradient(145deg,#172e4a,#251a41);animation:none;transform:none;opacity:calc(var(--background-strength,.70)*.74)}
+:root[data-shader-ready="true"] body::before{opacity:0;animation:none}
+:root[data-background-motion="off"] body::before{animation:none;will-change:auto;transform:none}
+:root[data-background-motion="off"][data-background-effect="ambient"] body::before{opacity:calc(var(--background-strength,.70)*.42)}
+.ambient-paused body::before{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){
+ :root[data-background-effect="ambient"] body::before{animation:none;will-change:auto;transform:none;opacity:calc(var(--background-strength,.70)*.42)}
+}
+#background-effect{max-width:100%;width:180px;font-size:13px}
+.range-control{display:flex;align-items:center;gap:8px;max-width:180px;min-width:0}
+.range-control input[type=range]{accent-color:var(--accent);width:112px;min-width:56px;max-width:100%;height:40px;padding:0}
+.range-control output{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:36px;text-align:right}
+input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+:root.ambient-paused body::before{animation-play-state:paused}
