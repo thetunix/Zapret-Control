@@ -328,3 +328,23 @@ nav button{min-height:44px;padding:8px 12px}
 @media(max-width:790px){.home-config,.home-center-stack,.home-logs{padding:8px 0 0}.home-center-stack{grid-template-columns:1fr}.compact-head{flex-wrap:wrap;gap:4px}.tgws-layout{gap:16px}}
 
 .tgws-info .pane-heading{min-height:32px}.tgws-info .pane{padding-bottom:4px}.tgws-steps li{padding:6px 0}.tgws-note-copy{color:var(--muted);font-size:13px;margin:0;padding:4px 0 8px;line-height:1.5}.home-config .action-group .text-button{padding-left:6px;padding-right:6px}
+
+/* Subtle ambient light, compositor-only motion. No canvas or WebGL loop. */
+body{position:relative;isolation:isolate}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 68% 28%,rgba(116,91,208,.42) 0%,transparent 53%),radial-gradient(ellipse at 98% 75%,rgba(64,100,161,.28) 0%,transparent 46%);opacity:.30;transform:translate3d(0,0,0);will-change:transform,opacity;animation:zccAmbient 24s ease-in-out infinite alternate}
+@keyframes zccAmbient{0%{transform:translate3d(-1.5%,-1%,0) scale(1.05);opacity:.26}100%{transform:translate3d(2%,1%,0) scale(1.1);opacity:.38}}
+.ambient-paused body::before{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){body::before{animation:none;transform:none;will-change:auto;opacity:.29}}
+@media(min-width:1051px) and (min-height:650px){.classic-home{gap:40px}}
+.tgws-hero{position:relative;gap:12px}
+.tgws-power-stage{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:4px 0 8px;min-width:0}
+.tgws-power-button{width:168px;height:168px}
+.tgws-power-stage>strong{font-size:15px;line-height:1.35}
+.tgws-power-status{display:flex;flex-direction:column;align-items:center;gap:4px}
+.tgws-power-status .state-label{font-size:14px;font-weight:600}
+.tgws-power-status p{font-size:13px;color:var(--muted)}
+.tgws-power-stage>.action-group{justify-content:center}
+.tgws-launch{margin-top:0}
+@media(min-height:850px) and (min-width:1060px){.tgws-power-button{height:168px;width:168px}}
+@media(max-width:950px){.tgws-power-button{width:152px;height:152px}}
+@media(max-width:790px){.tgws-power-button{width:144px;height:144px}}

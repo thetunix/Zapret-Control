@@ -60,10 +60,15 @@ function overview(){
 function legacyAction(label='Открыть классическую версию',kind='quiet'){
  return state.classic?btn('classic',label,kind,'link',blocked()):btn('chooseClassic','Указать классический EXE',kind,'folder',blocked());
 }
+function proxyPower(p){
+ const live=p.kind==='running'||p.kind==='external';
+ const config=p.kind==='missing'?{act:'proxyInstall',label:'Установить прокси',ico:'download'}:p.kind==='stopped'?{act:'proxyStart',label:'Включить прокси',ico:'power'}:p.kind==='running'?{act:'proxyStop',label:'Остановить прокси',ico:'power'}:p.kind==='external'?{act:'',label:'Внешний процесс',ico:'power'}:{act:'refresh',label:'Обновить состояние',ico:'refresh'};
+ return '<div class="tgws-power-stage"><span class="caption">TG WS PROXY · FLOWSEAL</span><button type="button" class="power-button tgws-power-button '+(live?'online':p.kind==='unknown'?'issue':'')+'" data-act="'+e(config.act)+'" aria-label="'+e(config.label)+'" title="'+e(config.label)+'"'+(blocked()||!config.act?' disabled':'')+'><span class="power-core">'+glyph(config.ico)+'</span></button><strong>'+e(config.label)+'</strong><div class="tgws-power-status">'+proxyStatus(p)+'<p>'+e(p.detail)+'</p></div>'+(live?'<div class="action-group center">'+btn('telegram','Подключить Telegram','primary','link',blocked())+'</div>':'')+'</div>';
+}
 function proxyPage(){
  const p=state.proxy;
  return '<div class="classic-toolbar">'+heading('Telegram Proxy','Локальный TG WS Proxy для Telegram Desktop')+btn('proxyRelease','Официальный проект','quiet','link')+'</div>'+
- '<div class="tgws-layout"><section class="tgws-hero"><div class="tgws-header"><div class="tgws-symbol">'+glyph('proxy')+'</div><div class="tgws-heading"><span class="caption">TG WS PROXY · FLOWSEAL</span><h2>'+e(txt(p.kind,proxyNames))+'</h2><p>'+e(p.detail)+'</p></div></div><div class="action-group center">'+proxyActions(p,true)+'</div><div class="tgws-launch">'+line('Запускать вместе с центром','При открытии центра запускается уже установленный прокси.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси вместе с центром'))+'</div><div class="tgws-meta"><div><span>Источник</span><b>Flowseal / GitHub</b></div><div><span>Версия</span><b>'+e(p.version||'—')+'</b></div><div><span>Платформа</span><b>Windows x64</b></div></div>'+
+ '<div class="tgws-layout"><section class="tgws-hero">'+proxyPower(p)+'<div class="tgws-launch">'+line('Запускать вместе с центром','При открытии центра запускается уже установленный прокси.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси вместе с центром'))+'</div><div class="tgws-meta"><div><span>Источник</span><b>Flowseal / GitHub</b></div><div><span>Версия</span><b>'+e(p.version||'—')+'</b></div><div><span>Платформа</span><b>Windows x64</b></div></div>'+
  '<div class="tgws-update">'+line('Обновление компонента','Официальный релиз, проверка SHA‑256.',p.installed?btn('proxyInstall','Обновить','quiet','refresh',blocked()||p.kind!=='stopped'):btn('proxyRelease','Релизы','quiet','link'))+'</div></section>'+
  '<div class="tgws-info">'+panel('Telegram за три шага','<ol class="tgws-steps"><li><span>1</span><div><h3>Скачай и запусти</h3><p>Компонент появляется в системном трее.</p></div></li><li><span>2</span><div><h3>Открой Telegram</h3><p>Нажми «Подключить Telegram» после запуска.</p></div></li><li><span>3</span><div><h3>Подтверди подключение</h3><p>Telegram предложит локальный адрес прокси.</p></div></li></ol>')+panel('Отдельно от Zapret','<p class="tgws-note-copy">Не меняет VPN и системный прокси. В трее работает; при выходе свой процесс остановится.</p>')+'</div></div>';
 }
@@ -170,4 +175,6 @@ document.addEventListener('click',async ev=>{
  if(b.dataset.pref){if(blocked())return;const name=b.dataset.pref,val=b.getAttribute('aria-checked')!=='true';begin();try{await call('preference',{name,value:val});toast('Настройка сохранена');}catch(x){toast(x,true)}finally{await end();}return;}
  if(b.dataset.act)await action(b.dataset.act);
 });
+function syncAmbient(){document.documentElement.classList.toggle('ambient-paused',document.hidden);}
+syncAmbient();document.addEventListener('visibilitychange',syncAmbient);
 refresh(true);setInterval(()=>{if(!document.hidden&&!working&&!activeRead&&!composing&&!q('#modal').open)refresh()},8000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!working&&!activeRead&&!composing)refresh()});

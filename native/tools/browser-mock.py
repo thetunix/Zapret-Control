@@ -63,6 +63,7 @@ with sync_playwright() as p:
   aligned(l['right'],g['right'],'logs outer edge')
   aligned(q['right'],g['right'],'quick actions right rail')
   aligned(p['cx'],g['cx'],'power centered on grid')
+  aligned(g['y']-rect('.home-power-zone')['bottom'],40 if width>1050 else 16,'comfortable lower group spacing')
   aligned(c['w'],l['w'],'equal left/right column widths')
   aligned(c['y'],l['y'],'shared top rail')
   assert c['h']<=270 and l['h']<=160, f'oversized home groups: {c["h"]}, {l["h"]}'
@@ -81,10 +82,12 @@ with sync_playwright() as p:
   print(f"home grid {width}px: aligned columns, content heights {c['h']}/{m['h']}/{l['h']}, power {p['w']}px")
  def check_telegram_grid(width):
   no_overflow(width)
-  a=rect('.tgws-hero');b=rect('.tgws-info')
+  a=rect('.tgws-hero');b=rect('.tgws-info');p=rect('.tgws-power-button')
+  aligned(p['cx'],a['cx'],'telegram round button centered')
+  aligned(p['w'],168 if width>1050 else 144 if width<=790 else 152,'telegram power size')
   if width>950:
    aligned(a['y'],b['y'],'telegram top rail')
-   assert a['h']<=370 and b['h']<=350, f'oversized telegram groups: {a["h"]}, {b["h"]}'
+   assert a['h']-p['h']<=350 and b['h']<=350, f'oversized telegram non-power content: {a["h"]-p["h"]}, {b["h"]}'
    aligned(b['x']-a['right'],16,'telegram column gap')
   else:
    aligned(a['x'],b['x'],'telegram stacked start')
@@ -119,6 +122,14 @@ with sync_playwright() as p:
  assert button('Запустить Zapret').is_enabled()
  assert button('Запустить службу').is_enabled()
  assert page.locator('nav button').all_text_contents()==['Главная','Тесты','Telegram Proxy','Мониторинг','Диагностика','Конструктор','Списки','Логи','Настройки'];
+ assert page.evaluate("getComputedStyle(document.body,'::before').backgroundImage.includes('radial-gradient')")
+ assert page.evaluate("getComputedStyle(document.body,'::before').animationName")=='zccAmbient'
+ page.emulate_media(reduced_motion='reduce')
+ assert page.evaluate("getComputedStyle(document.body,'::before').animationName")=='none'
+ page.emulate_media(reduced_motion='no-preference')
+ page.evaluate("document.documentElement.classList.add('ambient-paused')")
+ assert page.evaluate("getComputedStyle(document.body,'::before').animationPlayState")=='paused'
+ page.evaluate("document.documentElement.classList.remove('ambient-paused')")
  snapshot_file('01-main-stopped.png')
  assert page.locator('.home-bottom').evaluate('(m)=>m.getBoundingClientRect().bottom<=innerHeight+1'), 'Native-size home layout must fit'
  for width in [750,950,1060,1440]: check_home_grid(width)
@@ -135,6 +146,10 @@ with sync_playwright() as p:
  button('Включить прокси').click()
  button('Подключить Telegram').wait_for()
  wait_calls('proxyStart',1)
+ assert page.locator('.tgws-power-button').get_attribute('data-act')=='proxyStop'
+ assert page.locator('[data-act=proxyStop]').count()==1
+ page.wait_for_timeout(3500)
+ snapshot_file('08-telegram-running.png')
  nav('overview')
  page.wait_for_timeout(3500)
  snapshot_file('03-main-running.png')
@@ -170,6 +185,15 @@ with sync_playwright() as p:
  page.wait_for_timeout(200)
  nav('overview')
  button('Запустить Zapret').wait_for()
+ # External proxy is visible but cannot be stopped.
+ page.evaluate("__snap.proxy.kind='external'")
+ nav('diagnostics');button('Проверить систему').click();page.wait_for_timeout(200)
+ nav('proxy')
+ assert page.locator('.tgws-power-button').is_disabled()
+ assert page.locator('[data-act=proxyStop]').count()==0
+ assert button('Подключить Telegram').is_enabled()
+ page.evaluate("__snap.proxy.kind='stopped'")
+ nav('diagnostics');button('Проверить систему').click();page.wait_for_timeout(200)
  # Explicit start only, no silent network actions.
  nav('proxy')
  sw=page.get_by_role('switch',name='Запускать Telegram-прокси вместе с центром')
