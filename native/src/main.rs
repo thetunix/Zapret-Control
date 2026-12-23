@@ -2,6 +2,8 @@
 mod engine;
 mod library;
 mod model;
+mod migration;
+mod monitor;
 mod os;
 mod proxy;
 use model::{Journal, Package, Paths, Res, Settings};
@@ -28,6 +30,11 @@ fn lock<T>(m: &Mutex<T>) -> Res<MutexGuard<'_, T>> {
 struct Snapshot {
     auto_proxy: bool,
     close_to_tray: bool,
+    start_minimized: bool,
+    monitor: Option<monitor::Sample>,
+    transitions: Vec<monitor::Sample>,
+    legacy_best_profile: Option<String>,
+    legacy_history: Vec<migration::History>,
     busy: bool,
     warning: Option<String>,
     classic: bool,
@@ -46,6 +53,8 @@ struct Core {
     engine: Mutex<engine::Engine>,
     journal: Mutex<Journal>,
     busy: AtomicBool,
+    monitor: Mutex<monitor::History>,
+    shutdown: AtomicBool,
     cache: Mutex<Option<(Instant, Package)>>,
 }
 impl Core {
@@ -63,6 +72,8 @@ impl Core {
             engine: Mutex::new(engine::Engine::default()),
             journal: Mutex::new(j),
             busy: AtomicBool::new(false),
+            monitor: Mutex::new(monitor::History::default()),
+            shutdown: AtomicBool::new(false),
             cache: Mutex::new(None),
         }
     }
@@ -96,24 +107,33 @@ impl Core {
             *cache = Some((Instant::now(), package.clone()));
         }
         drop(cache);
+        let service = if isolated { os::Service::test() } else { os::service() };
+        let local_engine = lock(&self.engine)?.status(isolated);
+        let proxy = lock(&self.owner)?.status(&self.paths.proxy_dir(), isolated);
+        let (monitor, transitions) = {
+            let mut monitor = lock(&self.monitor)?;
+            monitor.record(model::ts(), service.kind, local_engine.kind, proxy.kind);
+            (monitor.last(), monitor.rows())
+        };
         Ok(Snapshot {
             auto_proxy: s.auto_proxy,
             close_to_tray: s.close_to_tray,
+            start_minimized: s.start_minimized,
+            monitor,
+            transitions,
+            legacy_best_profile: s.legacy_best_profile.clone(),
+            legacy_history: s.legacy_history.clone(),
             busy: self.busy.load(Ordering::Acquire),
             warning,
             classic: self.paths.classic(&s).is_some(),
             isolated,
-            service: if isolated {
-                os::Service::test()
-            } else {
-                os::service()
-            },
+            service,
             selected_profile: s
                 .selected_profile
                 .filter(|name| package.profiles.contains(name))
                 .or_else(|| package.profiles.first().cloned()),
-            local_engine: lock(&self.engine)?.status(isolated),
-            proxy: lock(&self.owner)?.status(&self.paths.proxy_dir(), isolated),
+            local_engine,
+            proxy,
             package,
             logs: lock(&self.journal)?.rows(),
         })
@@ -311,6 +331,7 @@ async fn preference(name: String, value: bool, core: State<'_, Arc<Core>>) -> Re
         match name.as_str() {
             "autoProxy" => c.edit(|s| s.auto_proxy = value)?,
             "closeToTray" => c.edit(|s| s.close_to_tray = value)?,
+            "startMinimized" => c.edit(|s| s.start_minimized = value)?,
             _ => return Err("Неизвестная настройка".into()),
         };
         c.record(
@@ -320,7 +341,7 @@ async fn preference(name: String, value: bool, core: State<'_, Arc<Core>>) -> Re
                 if name == "autoProxy" {
                     "Автозапуск Telegram-прокси"
                 } else {
-                    "Сворачивать в трей"
+                    if name == "startMinimized" { "Запускать в трее" } else { "Сворачивать в трей" }
                 },
                 if value {
                     "включено"
@@ -369,6 +390,43 @@ async fn save_domains(text: String, revision: String, core: State<'_, Arc<Core>>
         r
     })
     .await
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileCheck { name: String, ok: bool, detail: String }
+#[tauri::command]
+async fn check_profiles(core: State<'_, Arc<Core>>) -> Res<Vec<ProfileCheck>> {
+    let c = core.inner().clone();
+    blocking(move || {
+        let root = c.package()?.ok_or("Сначала выберите пакет")?;
+        Ok(model::inspect_package(Some(&root)).profiles.into_iter().map(|name| {
+            let (ok, detail) = match engine::parse(&root, &name) {
+                Ok((_exe, args)) => (true, format!("Читается нативным загрузчиком · {} аргументов",args.len())),
+                Err(e) => (false,e)
+            };
+            ProfileCheck { name, ok, detail }
+        }).collect())
+    }).await
+}
+#[tauri::command]
+async fn preview_import(core: State<'_, Arc<Core>>) -> Res<Option<migration::ImportPreview>> {
+    let c = core.inner().clone();
+    blocking(move || migration::discover(&c.paths)).await
+}
+#[tauri::command]
+async fn apply_import(revision: String, core: State<'_, Arc<Core>>) -> Res<()> {
+    let c = core.inner().clone();
+    blocking(move || {
+        let mut prefs = lock(&c.prefs)?;
+        if prefs.1.is_some() {
+            return Err("Сначала восстановите текущие настройки отдельным изменением".into());
+        }
+        let next = migration::apply(&c.paths, &prefs.0, &revision)?;
+        c.paths.save(&next, &mut prefs.1)?;
+        prefs.0 = next;
+        c.record("ok","Выбранные параметры классического центра импортированы");
+        Ok(())
+    }).await
 }
 #[tauri::command]
 fn quit_center(app: tauri::AppHandle) {
@@ -436,7 +494,7 @@ fn main() {
                 {
                     w.set_position(tauri::PhysicalPosition::new(-24000, -2000))?;
                 }
-                w.show()?;
+                // Show after loading user preferences and creating a tray icon, below.
             }
             let mut paths = Paths::from_env(isolated).map_err(std::io::Error::other)?;
             detect_classic_shortcut(&mut paths);
@@ -470,7 +528,17 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            std::thread::spawn(move || core.boot());
+            let start_hidden = core.prefs.lock().map(|p| p.0.start_minimized && p.1.is_none()).unwrap_or(false);
+            if !start_hidden {
+                if let Some(window) = app.get_webview_window("main") { window.show()?; }
+            }
+            std::thread::spawn(move || {
+                core.boot();
+                while !core.shutdown.load(Ordering::Acquire) {
+                    let _ = core.snapshot();
+                    std::thread::sleep(monitor::INTERVAL);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -480,6 +548,9 @@ fn main() {
             choose_profile,
             read_domains,
             save_domains,
+            check_profiles,
+            preview_import,
+            apply_import,
             quit_center
         ])
         .on_window_event(|w, e| {
@@ -496,6 +567,7 @@ fn main() {
         Ok(app) => app.run(|h, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(c) = h.try_state::<Arc<Core>>() {
+                    c.shutdown.store(true, Ordering::Release);
                     if let Ok(mut p) = c.owner.lock() {
                         let _ = p.stop();
                     }

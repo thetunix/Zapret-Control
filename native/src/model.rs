@@ -44,6 +44,9 @@ pub struct Settings {
     pub auto_proxy: bool,
     pub selected_profile: Option<String>,
     pub close_to_tray: bool,
+    pub start_minimized: bool,
+    pub legacy_best_profile: Option<String>,
+    pub legacy_history: Vec<crate::migration::History>,
     pub package: Option<PathBuf>,
     pub classic: Option<PathBuf>,
     #[serde(flatten)]

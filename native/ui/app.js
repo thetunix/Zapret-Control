@@ -3,9 +3,10 @@ const q = (s,p=document) => p.querySelector(s);
 const e = x => String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = (id,cl='') => '<svg aria-hidden="true" class="'+cl+'"><use href="#i-'+id+'"/></svg>';
 const btn = (act,label,kind='quiet',glyph='',disabled=false) => '<button class="'+kind+'" data-act="'+act+'"'+(disabled?' disabled':'')+'>'+(glyph?icon(glyph):'')+e(label)+'</button>';
-const titles={overview:'Обзор',profiles:'Профили',proxy:'Telegram',journal:'Журнал',settings:'Настройки'};
+const titles={overview:'Обзор',profiles:'Профили',monitor:'Мониторинг',proxy:'Telegram',journal:'Журнал',settings:'Настройки'};
 const serviceNames={missing:'Не установлена',stopped:'Остановлена',running:'Работает',pending:'Переход',denied:'Нет доступа',unknown:'Неизвестно'};
 const proxyNames={missing:'Не установлен',stopped:'Остановлен',external:'Внешний процесс',running:'Работает',unknown:'Неизвестно'};
+let profileChecks=null, importPreview=null;
 let page='overview',state=null,working=false,composing=false,rev=null,timer=null,seq=0,activeRead=false;
 const call=(command,args={})=>{if(!window.__TAURI__?.core?.invoke)throw Error('Не удалось связаться с Rust. Откройте приложение, а не HTML-файл.');return window.__TAURI__.core.invoke(command,args)};
 function toast(text,err=false){q('#notice').textContent=String(text);q('#notice').className=err?'bad':'';clearTimeout(timer);timer=setTimeout(()=>q('#notice').textContent='',err?9000:3400);}
@@ -45,13 +46,24 @@ function profiles(){const p=state.package,live=state.localEngine;const label=liv
  section('Состав пакета',checks||'<p class="empty">Выберите папку с service.bat и профилями general*.bat.</p>')+
  section('Локальный запуск',p.profiles.length?'<div class="detail"><div class="grow"><h3>'+e(label)+'</h3><p>'+e(live.profile||'Запуск напрямую, без изменения службы Windows.')+'</p></div>'+(live.kind==='running'?btn('profileStop','Остановить','quiet','stop'):btn('profileStart','Запустить','primary','play',live.kind!=='stopped'||!p.engine||!['missing','stopped'].includes(state.service.kind)))+'</div><label class="picker">Профиль<select id="profile">'+p.profiles.map(n=>'<option '+(state.selectedProfile===n?'selected':'')+'>'+e(n)+'</option>').join('')+'</select></label>':'<p class="empty">Профили пока не обнаружены.</p>')+
  section('Пользовательские домены','<div class="detail"><div class="grow"><h3>list-general-user.txt</h3><p>Перед записью сохраняется резервная копия.</p></div>'+btn('readList','Редактировать','quiet','log',!p.path)+'</div><div class="entry" hidden><label for="domains" class="help">Один домен на строку. Комментарии начинаются с #.</label><textarea id="domains" spellcheck="false"></textarea><div class="actions">'+btn('saveList','Сохранить','primary')+btn('cancelList','Отмена','quiet')+'</div></div>')+
- section('Расширенное управление',rule('Классический центр','Смена конфигурации службы, конструктор, мониторинг и испытания стратегий.',state.classic?btn('classic','Открыть','quiet','link'):btn('chooseClassic','Указать EXE','quiet','folder')));
+ section('Совместимость профилей',rule('Проверить файлы','Статическая проверка загрузчиком Rust. Движок не запускается, доступность сети не проверяется.',btn('checkProfiles','Проверить','quiet','check',!p.path))+(!profileChecks?'':profileChecks.map(x=>rule(x.name,x.detail,tag(x.ok?'Читается':'Не поддержан',x.ok?'good':'warn'))).join('')))+
+ section('Расширенное управление',rule('Классический центр','Установка службы, конструктор и сетевые испытания стратегий пока доступны только здесь.',state.classic?btn('classic','Открыть','quiet','link'):btn('chooseClassic','Указать EXE','quiet','folder')));
 }
 function settings(){return heading('ПРИЛОЖЕНИЕ','Настройки','Параметры этой версии хранятся отдельно от классического центра.')+
- section('Поведение',rule('Сворачивать в трей при закрытии','Чтобы полностью завершить центр, выберите «Выйти» в меню значка.',toggle('closeToTray',state.closeToTray,'Сворачивать в трей при закрытии'))+rule('Telegram-прокси при запуске','Не добавляет центр в автозагрузку Windows.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси при открытии центра')))+
- section('Совместимость',rule('Классический Zapret Control Center',state.classic?'Обнаружена установленная версия. Настройки классического центра не переносятся и не изменяются.':'Укажите установленную версию для расширенных функций.',btn('chooseClassic',state.classic?'Изменить':'Указать EXE','quiet','folder'))+
+ section('Поведение',rule('Запускать центр в трее','После запуска окно скрыто, значок доступен в области уведомлений.',toggle('startMinimized',state.startMinimized,'Запускать центр в трее'))+rule('Сворачивать в трей при закрытии','Чтобы полностью завершить центр, выберите «Выйти» в меню значка.',toggle('closeToTray',state.closeToTray,'Сворачивать в трей при закрытии'))+rule('Telegram-прокси при запуске','Не добавляет центр в автозагрузку Windows.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси при открытии центра')))+
+ section('Совместимость',rule('Классический Zapret Control Center',state.classic?'Обнаружена установленная версия. Можно импортировать выбранный профиль и историю предыдущих проверок. Классические файлы не изменяются.':'Укажите установленную версию для расширенных функций.',btn('chooseClassic',state.classic?'Изменить':'Указать EXE','quiet','folder'))+
  (state.classic?rule('Расширенные функции','Служба, тесты стратегий, конструктор, обновление пакета и резервные копии.',btn('classic','Открыть','quiet','link')):''))+
- section('О приложении',rule('Zapret Control Center','Rust · Windows WebView2 · 0.4.0-alpha.1',btn('release','GitHub','quiet','link'))+rule('Завершить центр','Запущенные этим центром процессы будут остановлены.',btn('quit','Выйти','quiet','stop')));}
+ section('Импорт настроек',rule('Классический профиль','Перенос выбранной стратегии, состояния запуска окна и истории тестов. Автозапуск прокси и движка не импортируются.',btn('previewImport','Посмотреть','quiet','log'))+(importPreview?'<div class="import-preview"><p class="code">'+e(importPreview.fileName)+'</p>'+rule('Выбранный профиль',importPreview.selectedProfile||'Не указан','')+rule('История тестов',String(importPreview.history.length),'')+rule('Запускать в трее',importPreview.startMinimized?'Да':'Нет','')+'<div class="actions">'+btn('applyImport','Импортировать','primary')+btn('cancelImport','Отмена','quiet')+'</div></div>':''))+
+ section('О приложении',rule('Zapret Control Center','Rust · Windows WebView2 · 0.4.0-alpha.2',btn('release','GitHub','quiet','link'))+rule('Завершить центр','Запущенные этим центром процессы будут остановлены.',btn('quit','Выйти','quiet','stop')));}
+const engineNames={stopped:'Остановлен',running:'Запущен этим центром',external:'Внешний процесс',unknown:'Неизвестно'};
+function when(t,ms=false){return t?new Date(ms?t:t*1000).toLocaleString('ru-RU'):'—';}
+function monitorPage(){
+ const m=state.monitor, rows=state.transitions||[], history=state.legacyHistory||[];
+ return heading('ДИАГНОСТИКА','Мониторинг','Наблюдает состояние Windows и процессов, также в трее. Не отправляет сетевой трафик.')+
+ section('Локальное состояние',rule('Служба Windows',state.service.detail,tag(serviceNames[state.service.kind],state.service.kind==='running'?'good':''))+rule('Локальный движок',state.localEngine.profile||'Состояние процесса',tag(engineNames[state.localEngine.kind],state.localEngine.kind==='running'?'good':''))+rule('Telegram Proxy',state.proxy.detail,tag(proxyNames[state.proxy.kind],state.proxy.kind==='running'?'good':''))+rule('Последняя проверка',when(m?.checkedAt),tag('Только локально')))+
+ section('Изменения с момента запуска',rows.length?rows.map(r=>rule(when(r.checkedAt),'Служба: '+serviceNames[r.service]+' · Профиль: '+engineNames[r.engine]+' · Прокси: '+proxyNames[r.proxy],'')).join(''):'<p class="empty">Событий пока нет.</p>')+
+ section('История классических тестов',history.length?'<p class="help">Архив результатов, не подтверждение текущей доступности сети. Лучший в старых тестах: '+e(state.legacyBestProfile||'Не выбран')+'</p>'+history.map(h=>rule(h.config,when(h.checkedAt,true),tag('Успешных: '+h.ok))).join(''):'<p class="empty">Импортируйте историю в настройках. Сетевые тесты ещё не перенесены в Rust.</p>');
+}
 function render(){
  if(!state)return;
  q('#crumb').textContent=titles[page];document.querySelectorAll('nav [data-page]').forEach(n=>{if(n.dataset.page===page)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current')});
@@ -59,18 +71,22 @@ function render(){
  if(q('#live').textContent!==warn)q('#live').textContent=warn;
  if(composing&&page==='profiles')return;
  const prev=document.activeElement,k=prev?.dataset?.act??prev?.dataset?.pref;
- const el=q('#view');el.innerHTML=({overview,profiles,proxy:proxyPage,settings,journal:()=>heading('ДИАГНОСТИКА','Журнал','Последние 160 событий центра. Ключи Telegram и ссылки подключения не записываются.')+section('События',logs(160))}[page])();
+ if(prev?.tagName==='SELECT'&&!working)return;
+ const el=q('#view');el.innerHTML=({overview,profiles,monitor:monitorPage,proxy:proxyPage,settings,journal:()=>heading('ДИАГНОСТИКА','Журнал','Последние 160 событий центра. Ключи Telegram и ссылки подключения не записываются.')+section('События',logs(160))}[page])();
  if(k){const n=[...el.querySelectorAll('[data-act],[data-pref]')].find(x=>(x.dataset.act??x.dataset.pref)===k);if(n)n.focus({preventScroll:true});}
 }
 async function refresh(){const id=++seq;try{const next=await call('snapshot');if(id!==seq)return;state=next;render();}catch(err){if(!state)q('#live').textContent=String(err);else toast(err,true);}}
 function confirmBox(title,body,ok){const d=q('#modal');q('#modal-title').textContent=title;q('#modal-body').textContent=body;q('#modal-ok').textContent=ok;return new Promise(resolve=>{d.addEventListener('close',()=>resolve(d.returnValue==='ok'),{once:true});d.returnValue='cancel';d.showModal();});}
 async function action(n){
  if(working||activeRead)return;
+ if(n==='cancelImport'){importPreview=null;render();return;}
+ if(n==='previewImport'||n==='checkProfiles'){working=true;try{if(n==='previewImport'){importPreview=await call('preview_import');if(!importPreview)toast('Классические настройки не найдены',true);}else{profileChecks=await call('check_profiles');toast('Проверка файлов завершена');}}catch(x){toast(x,true)}finally{working=false;await refresh();}return;}
+ if(n==='applyImport'){if(!importPreview||!await confirmBox('Импортировать настройки?','Текущие параметры Rust сохранятся в резервной копии. Старый центр и автоматизация не изменятся.','Импортировать'))return;working=true;try{await call('apply_import',{revision:importPreview.revision});importPreview=null;toast('Импорт завершён');}catch(x){toast(x,true)}finally{working=false;await refresh();}return;}
  if(n==='cancelList'){composing=false;rev=null;render();return;}
  if(n==='readList'){activeRead=true;try{const d=await call('read_domains');composing=true;rev=d.revision;const area=q('.entry');if(area){area.hidden=false;q('#domains').value=d.text;q('#domains').focus();}}catch(x){toast(x,true)}finally{activeRead=false;}return;}
  const asks={quit:['Завершить центр?','Центр остановит только собственные процессы и выйдет. Системная служба и внешние процессы останутся как есть.','Выйти'],proxyInstall:['Установить компонент?','Скачать официальный исполняемый файл Flowseal и проверить SHA-256. Установка сама по себе не запускает прокси.','Установить'],profileStart:['Запустить локальный профиль?','Запустится движок из выбранного пакета. Служба Windows и профиль в ней не изменятся.','Запустить'],serviceStop:['Остановить службу?','Это прервёт работу службы zapret до следующего запуска.','Остановить'],saveList:['Сохранить список?','Старые строки будут сохранены в резервной копии.','Сохранить']};
  if(asks[n]&&!await confirmBox(...asks[n]))return;working=true;
- try{if(n==='quit'){await call('quit_center');return;}const msg=n==='saveList'?await call('save_domains',{text:q('#domains').value,revision:rev}):await call('action',{name:n});if(n==='saveList'){composing=false;rev=null;}toast(msg);}catch(x){toast(String(x),true);}finally{working=false;await refresh();}
+ try{if(n==='quit'){await call('quit_center');return;}const msg=n==='saveList'?await call('save_domains',{text:q('#domains').value,revision:rev}):await call('action',{name:n});if(n==='saveList'){composing=false;rev=null;}if(n==='choosePackage'||n==='refresh')profileChecks=null;toast(msg);}catch(x){toast(String(x),true);}finally{working=false;await refresh();}
 }
 document.addEventListener('change',async ev=>{if(ev.target.id==='profile'){try{await call('choose_profile',{name:ev.target.value});toast('Выбран профиль для следующего запуска');}catch(x){toast(x,true)}await refresh();}});
 document.addEventListener('click',async ev=>{
