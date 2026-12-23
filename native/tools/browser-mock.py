@@ -52,6 +52,61 @@ with sync_playwright() as p:
   page.set_viewport_size({"width":width,"height":710 if width>800 else 540})
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
   assert page.locator('main').evaluate('m=>m.scrollWidth<=m.clientWidth+1'),width
+ def rect(selector):
+  return page.locator(selector).evaluate("el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,cx:r.x+r.width/2}}")
+ def aligned(a,b,name,tol=1.5):
+  assert abs(a-b)<=tol,f"{name}: {a} versus {b}"
+ def check_home_grid(width):
+  no_overflow(width)
+  c=rect('.home-config');m=rect('.home-center-stack');l=rect('.home-logs');g=rect('.home-bottom');p=rect('.power-button');q=rect('.home-quick-actions')
+  aligned(c['x'],g['x'],'config outer edge')
+  aligned(l['right'],g['right'],'logs outer edge')
+  aligned(q['right'],g['right'],'quick actions right rail')
+  aligned(p['cx'],g['cx'],'power centered on grid')
+  aligned(c['w'],l['w'],'equal left/right column widths')
+  aligned(c['y'],l['y'],'shared top rail')
+  aligned(c['bottom'],l['bottom'],'shared bottom rail')
+  aligned(p['w'],168 if width>1050 else 144 if width<=790 else 152,'power size')
+  if width>1050:
+   aligned(c['w'],m['w'],'equal center column width')
+   aligned(c['y'],m['y'],'center top rail')
+   aligned(c['bottom'],m['bottom'],'center bottom rail')
+   aligned(m['x']-c['right'],16,'grid first gap')
+   aligned(l['x']-m['right'],16,'grid second gap')
+  else:
+   aligned(l['x']-c['right'],16,'compact gap')
+   aligned(m['y']-c['bottom'],16,'second-row gap')
+   aligned(m['x'],g['x'],'compact full-width start')
+   aligned(m['right'],g['right'],'compact full-width end')
+  print(f"home grid {width}px: aligned columns, power {p['w']}px")
+ def check_telegram_grid(width):
+  no_overflow(width)
+  a=rect('.tgws-hero');b=rect('.tgws-info')
+  if width>950:
+   aligned(a['y'],b['y'],'telegram top rail')
+   aligned(a['bottom'],b['bottom'],'telegram bottom rail')
+   aligned(b['x']-a['right'],16,'telegram column gap')
+  else:
+   aligned(a['x'],b['x'],'telegram stacked start')
+   aligned(a['right'],b['right'],'telegram stacked end')
+   aligned(b['y']-a['bottom'],16,'telegram stacked gap')
+  print(f"telegram grid {width}px: aligned")
+ def check_settings_grid(width):
+  no_overflow(width)
+  cards=page.locator('.settings-grid .pane').evaluate_all("els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,right:r.right,bottom:r.bottom}})")
+  if width>1050:
+   for i in range(0,len(cards)-1,2):
+    a,b=cards[i:i+2]
+    aligned(a['w'],b['w'],'settings equal widths')
+    aligned(a['y'],b['y'],'settings row top')
+    aligned(a['bottom'],b['bottom'],'settings row bottom')
+    aligned(b['x']-a['right'],16,'settings column gap')
+  else:
+   for a,b in zip(cards,cards[1:]):
+    aligned(a['x'],b['x'],'settings stacked start')
+    aligned(a['right'],b['right'],'settings stacked end')
+    aligned(b['y']-a['bottom'],16,'settings stacked gap')
+  print(f"settings grid {width}px: aligned")
  def wait_calls(name,num):
   page.wait_for_function("(x)=>__calls.filter(c=>c.n==='action'&&c.a.name===x[0]).length===x[1]",arg=[name,num])
  page.goto((root/'native/ui/index.html').as_uri())
@@ -62,7 +117,8 @@ with sync_playwright() as p:
  assert page.locator('nav button').all_text_contents()==['Главная','Тесты','Telegram Proxy','Мониторинг','Диагностика','Конструктор','Списки','Логи','Настройки'];
  snapshot_file('01-main-stopped.png')
  assert page.locator('.home-bottom').evaluate('(m)=>m.getBoundingClientRect().bottom<=innerHeight+1'), 'Native-size home layout must fit'
- for width in [750,950,1060,1440]: no_overflow(width)
+ for width in [750,950,1060,1440]: check_home_grid(width)
+ page.set_viewport_size({"width":1440,"height":710});snapshot_file('07-main-wide.png')
  page.set_viewport_size({"width":750,"height":540});snapshot_file('02-main-compact.png')
  page.set_viewport_size({"width":1060,"height":710})
  page.locator('#profile').select_option('general (ALT).bat')
@@ -119,6 +175,8 @@ with sync_playwright() as p:
  wait_calls('proxyStart',1)
  page.wait_for_timeout(3500)
  snapshot_file('04-telegram.png')
+ for width in [750,1060,1440]: check_telegram_grid(width)
+ page.set_viewport_size({"width":1060,"height":710})
  nav('tests')
  button('Проверить файлы').click()
  wait_text('Не поддержан')
@@ -136,6 +194,8 @@ with sync_playwright() as p:
  page.wait_for_function("document.querySelector('[data-pref=startMinimized]')?.getAttribute('aria-checked')==='true'")
  page.wait_for_timeout(3500)
  snapshot_file('05-settings.png')
+ for width in [750,1060,1440]: check_settings_grid(width)
+ page.set_viewport_size({"width":1060,"height":710})
  nav('monitor')
  assert page.get_by_role('cell',name='12',exact=True).is_visible()
  snapshot_file('06-monitor.png')
