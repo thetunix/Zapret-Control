@@ -93,13 +93,17 @@ with sync_playwright() as p:
   print(f"telegram grid {width}px: aligned")
  def check_settings_grid(width):
   no_overflow(width)
-  cards=page.locator('.settings-grid .pane').evaluate_all("els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}})")
+  cards=page.locator('.settings-grid .pane').evaluate_all("els=>els.map(el=>{const r=el.getBoundingClientRect();const last=Math.max(...Array.from(el.children).map(c=>c.getBoundingClientRect().bottom));const rows=Array.from(el.querySelectorAll('.setting-row')).map(c=>c.getBoundingClientRect().height);return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,tail:r.bottom-last,rows}})")
+  for g in cards:
+   assert g['tail']<=12, f'group stretched beyond content: {g}'
+   assert all(r<=104 for r in g['rows']), f'oversized setting row: {g}'
+   assert g['h']<=50+104*len(g['rows']), f'oversized group relative to controls: {g}'
   if width>1050:
    for i in range(0,len(cards)-1,2):
     a,b=cards[i:i+2]
     aligned(a['w'],b['w'],'settings equal widths')
     aligned(a['y'],b['y'],'settings row top')
-    assert a['h']<=220 and b['h']<=220, f'oversized settings groups: {a["h"]}, {b["h"]}'
+    # Heights intentionally follow the number of real controls, not each other.
     aligned(b['x']-a['right'],16,'settings column gap')
   else:
    for a,b in zip(cards,cards[1:]):
