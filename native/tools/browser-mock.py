@@ -93,7 +93,7 @@ with sync_playwright() as p:
   print(f"telegram grid {width}px: aligned")
  def check_settings_grid(width):
   no_overflow(width)
-  cards=page.locator('.settings-grid .pane').evaluate_all("els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,right:r.right,bottom:r.bottom}})")
+  cards=page.locator('.settings-grid .pane').evaluate_all("els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}})")
   if width>1050:
    for i in range(0,len(cards)-1,2):
     a,b=cards[i:i+2]
