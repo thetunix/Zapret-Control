@@ -197,3 +197,25 @@ header{display:none}
 .settings-grid .setting-row{align-items:flex-start}
 .settings-grid .setting-row .row-control{max-width:45%}
 @media(max-width:1050px){.settings-grid{grid-template-columns:1fr}}
+
+/* Fit the original three zones within the normal 1060×710 window. */
+.classic-home{grid-template-rows:minmax(168px,auto) auto;min-height:0;gap:12px}
+.home-power-zone{min-height:168px;padding:0}
+.power-stage{gap:9px;padding-top:1px;padding-bottom:8px}
+.power-button{width:128px;height:128px;padding:9px}
+.power-core svg{width:49px;height:49px}
+.home-bottom{align-items:start}
+.home-config,.home-logs{padding:12px 14px}
+.home-config .home-live-status{margin:6px 0 7px}
+.home-config .config-metrics{margin:10px 0 8px;gap:3px}
+.home-config .action-group{gap:5px}
+.home-center-stack{padding-top:12px;gap:11px}
+.home-service-mini>div{padding:8px 0}
+.home-logs .pane-heading{margin-bottom:0}
+.tgws-hero{gap:10px;padding-top:20px}
+.tgws-launch{width:100%;margin-top:5px;padding:0 10px;background:#252525;border:1px solid var(--border);border-radius:6px;text-align:left}
+.tgws-launch .setting-row{border:0;min-height:48px;padding:7px 0}
+.tgws-meta{margin-top:3px;padding-top:11px}
+.monitor-strip{margin-top:12px}
+@media(min-height:850px) and (min-width:1060px){.classic-home{grid-template-rows:minmax(220px,1fr) auto;min-height:calc(100vh - 190px)}.power-button{width:148px;height:148px}}
+@media(max-width:790px){.home-power-zone{min-height:152px}.power-button{width:111px;height:111px}.power-core svg{width:40px;height:40px}.power-stage{gap:6px}.home-config,.home-logs{padding:10px}.home-center-stack{padding-top:0}}

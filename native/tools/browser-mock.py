@@ -61,6 +61,7 @@ with sync_playwright() as p:
  assert button('Запустить службу').is_enabled()
  assert page.locator('nav button').all_text_contents()==['Главная','Тесты','Telegram Proxy','Мониторинг','Диагностика','Конструктор','Списки','Логи','Настройки'];
  snapshot_file('01-main-stopped.png')
+ assert page.locator('.home-bottom').evaluate('(m)=>m.getBoundingClientRect().bottom<=innerHeight+1'), 'Native-size home layout must fit'
  for width in [750,950,1060,1440]: no_overflow(width)
  page.set_viewport_size({"width":750,"height":540});snapshot_file('02-main-compact.png')
  page.set_viewport_size({"width":1060,"height":710})
@@ -149,6 +150,7 @@ with sync_playwright() as p:
  nav('overview')
  page.locator('#tray').click()
  page.wait_for_function("__calls.some(c=>c.n==='hide_center')")
+ page.locator('nav [data-page=tests]').focus()
  page.keyboard.press('Tab')
  assert page.evaluate("document.activeElement!==document.body")
  assert not errors, errors

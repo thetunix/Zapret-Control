@@ -33,14 +33,6 @@ function controls(){
  if(s.kind==='stopped')return {title:'Zapret остановлен',desc:'Установленная служба готова к запуску.',act:'serviceStart',label:'Запустить службу',ico:'power',live:false};
  return {title:'Выберите пакет Zapret',desc:'Укажите папку существующей установки и выберите профиль.',act:'choosePackage',label:'Выбрать папку',ico:'folder',live:false,issue:true};
 }
-function primaryControl(){
- const c=controls(),s=state.service,engine=state.localEngine,k=state.package;
- const idle=engine.kind==='stopped'&&['missing','stopped'].includes(s.kind), has=k.profiles.length>0;
- return '<section class="control-pane"><div class="control-main"><div class="power-emblem '+(c.live?'live':c.issue?'issue':'')+'">'+glyph('power')+'</div><div class="grow control-title"><div class="caption">Основной движок</div><h2>'+e(c.title)+'</h2><p>'+e(c.desc)+'</p></div>'+btn(c.act,c.label,c.live?'stop-action':'primary',c.ico,blocked()||!c.act)+'</div>'+
- '<div class="control-meta"><div class="grow"><label for="profile">Профиль локального запуска</label>'+(has?'<select id="profile"'+(!idle||blocked()?' disabled':'')+'>'+k.profiles.map(n=>'<option '+(state.selectedProfile===n?'selected':'')+'>'+e(n)+'</option>').join('')+'</select>':'<p class="muted">Пакет не выбран</p>')+'</div>'+go('diagnostics','Профили и файлы','text-button')+'</div>'+
- '<div class="service-strip"><div class="grow"><span class="service-title">'+glyph('engine')+'Служба Windows</span>'+serviceStatus(s)+'</div>'+
- (s.kind==='stopped'&&engine.kind==='stopped'&&c.act!=='serviceStart'?btn('serviceStart','Запустить службу','quiet','play',blocked()):s.kind==='running'?go('diagnostics','Подробнее','text-button'):s.kind==='missing'?go('diagnostics','Настроить','text-button'):'')+'</div></section>';
-}
 function proxyActions(p,large=false){
  const b=blocked();
  if(p.kind==='missing')return btn('proxyInstall','Установить прокси',large?'primary':'quiet','download',b);
@@ -60,7 +52,7 @@ function overview(){
  const stop=l.kind==='running'?btn('profileStop','Остановить','stop-action','stop',blocked()):s.kind==='running'?btn('serviceStop','Остановить','stop-action','stop',blocked()):'';
  return '<div class="classic-toolbar">'+heading('Главная',k.path||'Папка пакета не выбрана')+'<div class="action-group">'+go('diagnostics','Диагностика прав','quiet','')+btn('choosePackage','Папка','quiet','folder',blocked())+'</div></div>'+
  '<section class="classic-home"><div class="home-power-zone"><div class="home-quick-actions">'+go('diagnostics','Проверить','quiet','check')+btn('release','Релиз','quiet','download')+'</div><div class="power-stage"><span class="caption">Управление Zapret</span><button type="button" class="power-button '+(c.live?'online':c.issue?'issue':'')+'" data-act="'+e(c.act)+'" aria-label="'+e(c.label)+'" title="'+e(c.label)+'"'+(blocked()||!c.act?' disabled':'')+'><span class="power-core">'+glyph('power')+'</span></button><strong>'+e(c.label)+'</strong></div></div>'+
- '<div class="home-bottom"><section class="home-config"><div class="home-mini-title">Подключение</div><div class="home-live-status">'+status(c.live?'Запущено':c.issue?'Требует внимания':'Отключено',c.live?'good':c.issue?'warn':'neutral')+'</div><p class="home-note">'+e(c.desc)+'</p><label for="profile">Конфиг</label>'+(has?'<select id="profile"'+(!idle||blocked()?' disabled':'')+'>'+k.profiles.map(n=>'<option '+(state.selectedProfile===n?'selected':'')+'>'+e(n)+'</option>').join('')+'</select>':'<p class="muted">Пакет не выбран</p>')+
+ '<div class="home-bottom"><section class="home-config"><div class="home-mini-title">Подключение</div><div class="home-live-status">'+status(c.live?'Запущено':c.issue?'Требует внимания':'Отключено',c.live?'good':c.issue?'warn':'neutral')+'</div><label for="profile">Конфиг</label>'+(has?'<select id="profile"'+(!idle||blocked()?' disabled':'')+'>'+k.profiles.map(n=>'<option '+(state.selectedProfile===n?'selected':'')+'>'+e(n)+'</option>').join('')+'</select>':'<p class="muted">Пакет не выбран</p>')+
  '<dl class="config-metrics"><div><dt>Лучший</dt><dd>'+e(state.legacyBestProfile||'Нет тестов')+'</dd></div><div><dt>Служба</dt><dd>'+serviceStatus(s)+'</dd></div><div><dt>Движок</dt><dd>'+e(k.engine||'Не найден')+'</dd></div></dl><div class="action-group left">'+stop+(c.live?'':s.kind==='stopped'&&c.act!=='serviceStart'?btn('serviceStart','Запустить службу','quiet','play',blocked()):'')+(c.live&&c.act?legacyAction('Перезапуск в классике','quiet'):go('diagnostics','Управление службой','text-button'))+'</div></section>'+
  '<section class="home-center-stack"><div class="power-state"><div class="caption">Состояние Zapret</div><h2>'+e(c.title)+'</h2><p>'+e(c.desc)+'</p></div><div class="home-service-mini"><div>'+glyph('proxy')+'<div class="grow"><strong>Telegram Proxy</strong><span>'+proxyStatus(state.proxy)+'</span></div>'+go('proxy','Открыть','text-button')+'</div><div>'+glyph('diag')+'<div class="grow"><strong>Мониторинг</strong><span>'+e(when(state.monitor?.checkedAt))+'</span></div>'+go('monitor','Открыть','text-button')+'</div></div></section>'+
  '<section class="home-logs"><div class="pane-heading"><h2>Быстрые логи</h2>'+go('journal','Все')+'</div>'+logRows(4)+'</section></div></section>';
@@ -71,10 +63,10 @@ function legacyAction(label='Открыть классическую верси�
 function proxyPage(){
  const p=state.proxy;
  return '<div class="classic-toolbar">'+heading('Telegram Proxy','Локальный TG WS Proxy для Telegram Desktop')+btn('proxyRelease','Официальный проект','quiet','link')+'</div>'+
- '<div class="tgws-layout"><section class="tgws-hero"><div class="tgws-symbol">'+glyph('proxy')+'</div><span class="caption">TG WS PROXY · FLOWSEAL</span><h2>'+e(txt(p.kind,proxyNames))+'</h2><p>'+e(p.detail)+'</p><div class="action-group center">'+proxyActions(p,true)+'</div><div class="tgws-meta"><div><span>Источник</span><b>Flowseal / GitHub</b></div><div><span>Версия</span><b>'+e(p.version||'—')+'</b></div><div><span>Платформа</span><b>Windows x64</b></div></div>'+
+ '<div class="tgws-layout"><section class="tgws-hero"><div class="tgws-symbol">'+glyph('proxy')+'</div><span class="caption">TG WS PROXY · FLOWSEAL</span><h2>'+e(txt(p.kind,proxyNames))+'</h2><p>'+e(p.detail)+'</p><div class="action-group center">'+proxyActions(p,true)+'</div><div class="tgws-launch">'+line('Запускать вместе с центром','При открытии центра запускается уже установленный прокси.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси вместе с центром'))+'</div><div class="tgws-meta"><div><span>Источник</span><b>Flowseal / GitHub</b></div><div><span>Версия</span><b>'+e(p.version||'—')+'</b></div><div><span>Платформа</span><b>Windows x64</b></div></div>'+
  '<div class="tgws-update">'+line('Обновление компонента','Установка по официальному релизу с проверкой SHA-256.',p.installed?btn('proxyInstall','Обновить','quiet','refresh',blocked()||p.kind!=='stopped'):btn('proxyRelease','Релизы','quiet','link'))+'</div></section>'+
  '<div class="tgws-info">'+panel('Telegram за три шага','<ol class="tgws-steps"><li><span>1</span><div><h3>Скачай и запусти</h3><p>Компонент появляется в системном трее.</p></div></li><li><span>2</span><div><h3>Открой Telegram</h3><p>Нажми «Подключить Telegram» после запуска.</p></div></li><li><span>3</span><div><h3>Подтверди подключение</h3><p>Telegram предложит локальный адрес прокси.</p></div></li></ol>')+panel('Отдельно от Zapret',line('Локальный прокси','Не меняет системный прокси или VPN. Центр управляет только своим процессом.'))+'</div></div>'+
- panel('Запуск',line('Запускать вместе с центром','При открытии центра запускается уже установленный компонент. Windows Startup не меняется.',toggle('autoProxy',state.autoProxy,'Запускать Telegram-прокси вместе с центром'))+line('При выходе','Останавливает только свой прокси, в трее он продолжит работать.'));
+ panel('При выходе',line('Работа в трее','Центр останавливает только свой прокси. В трее он продолжает работать.'));
 }
 function tests(){
  const k=state.package,checked=profileChecks||[],history=state.legacyHistory||[];
@@ -132,7 +124,7 @@ function render(force=false){
  document.querySelectorAll('nav [data-page]').forEach(n=>{if(n.dataset.page===page)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');n.disabled=working||activeRead;});
  const warn=[state.warning,state.isolated?'Тестовый режим: реальные процессы и сеть не изменяются.':''].filter(Boolean).join(' ');
  if(q('#live').textContent!==warn)q('#live').textContent=warn;
- q('#tray').disabled=blocked(); q('#miniStatus').textContent=controls().live?'Запущено':'Отключено'; q('#view').setAttribute('aria-busy',String(working||activeRead));
+ q('#tray').disabled=blocked(); q('#miniStatus').textContent=controls().live?'Запущено':controls().issue?'Требует внимания':'Отключено'; q('#view').setAttribute('aria-busy',String(working||activeRead));
  q('#activity').textContent=working||activeRead?'Выполняется операция…':'';
  if(composing&&page==='lists')return;
  const prev=document.activeElement,key=prev?.dataset?.act??prev?.dataset?.pref,selectId=prev?.tagName==='SELECT'?prev.id:null;
