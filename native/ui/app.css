@@ -326,3 +326,5 @@ nav button{min-height:44px;padding:8px 12px}
 @media(min-height:850px) and (min-width:1060px){.classic-home{min-height:0;grid-template-rows:auto auto}.home-power-zone{min-height:216px}.power-button{width:168px;height:168px}}
 @media(max-width:1050px){.home-bottom{align-items:start}.home-center-stack{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:24px auto;gap:8px 16px}.home-center-stack .power-state{margin:0}.home-center-stack .home-service-mini{margin:0}}
 @media(max-width:790px){.home-config,.home-center-stack,.home-logs{padding:8px 0 0}.home-center-stack{grid-template-columns:1fr}.compact-head{flex-wrap:wrap;gap:4px}.tgws-layout{gap:16px}}
+
+.tgws-info .pane-heading{min-height:32px}.tgws-info .pane{padding-bottom:4px}.tgws-steps li{padding:6px 0}.tgws-note-copy{color:var(--muted);font-size:13px;margin:0;padding:4px 0 8px;line-height:1.5}.home-config .action-group .text-button{padding-left:6px;padding-right:6px}
